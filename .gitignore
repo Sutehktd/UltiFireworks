@@ -1,0 +1,42 @@
+# Build output
+*.prg
+*.o
+*.obj
+*.lst
+*.lbl
+*.sym
+*.map
+*.vs
+*.dbg
+build/
+bin/
+obj/
+
+# Disk images produced by the build
+*.d64
+*.d71
+*.d81
+*.g64
+*.crt
+*.reu
+
+# Assembler/tool caches
+.cache/
+
+# Emulator state and logs
+*.vsf
+vice.log
+*.log
+
+# Commercial ROMs (never commit)
+roms/
+*.rom
+*.bin
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
