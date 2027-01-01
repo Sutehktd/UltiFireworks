@@ -1,12 +1,13 @@
-; irq.s — raster IRQ for the frame flag and sprite update, CIA1 timer for
-; the music clock. Music runs from the CIA so cue timing does not depend on
-; how long a frame takes to draw. The player itself arrives in a later
-; milestone; the tick is already counted here.
+; irq.s — raster IRQ chain and the CIA1 music clock.
+; Live play splits the screen: text menu, multicolor bitmap stage, text
+; controls. The music tick stays on CIA1 so cue timing does not depend on
+; how long a frame takes to draw.
 
         .include "uf.inc"
         .export irq_install, irq_remove, frame_flag, frame_count, music_tick
         .export wait_frame
         .import place_sprite
+        .import split_on
 
         .bss
 frame_flag:  .res 1
@@ -14,6 +15,8 @@ frame_count: .res 2
 music_tick:  .res 2
 old_irq:     .res 2
 old_01:      .res 1
+rast_phase:  .res 1
+rast_want:   .res 1
 
         .code
 
@@ -24,7 +27,6 @@ irq_install:
         lda $0315
         sta old_irq+1
 
-        ; CIA1 timer A: music clock at the video rate.
         lda #$7F
         sta $DC0D
         lda $DC0D
@@ -32,17 +34,18 @@ irq_install:
         sta $DC04
         lda hw_latch+1
         sta $DC05
-        lda #%10000001          ; enable timer A IRQ
+        lda #%10000001
         sta $DC0D
-        lda #%00010001          ; start, force load, continuous
+        lda #%00010001
         sta $DC0E
 
-        ; VIC raster IRQ at line 250 (lower border).
         lda $D011
         and #$7F
         sta $D011
         lda #250
         sta $D012
+        lda #3
+        sta rast_phase
         lda $D01A
         ora #$01
         sta $D01A
@@ -57,7 +60,6 @@ irq_install:
         sta $FFFE
         lda #>irq_handler
         sta $FFFF
-        ; KERNAL out, I/O in, so the CPU fetches our RAM vectors.
         lda $01
         sta old_01
         lda #$35
@@ -78,7 +80,6 @@ irq_remove:
         lda #$7F
         sta $DC0D
         lda $DC0D
-        ; Restore the KERNAL CIA timer (~60 Hz) so BASIC keeps time.
         lda #37
         sta $DC04
         lda #64
@@ -97,16 +98,77 @@ irq_handler:
 
         lda $D019
         and #$01
-        beq @cia
-        sta $D019
+        bne @rast
+        jmp irq_cia
+@rast:  sta $D019
+@frame: lda split_on
+        beq @doplain
+        lda rast_phase
+        beq @top
+        cmp #1
+        beq @stage
+        cmp #2
+        beq @bottom
+@doplain:
         jsr place_sprite
-        lda #1
+@tick:  lda #1
         sta frame_flag
         inc frame_count
-        bne @cia
+        bne :+
         inc frame_count+1
+:       lda split_on
+        beq @plain
+        jsr mode_text
+        lda #49
+        sta $D012
+        lda #0
+        sta rast_phase
+        jmp irq_cia
+@plain: lda #250
+        sta $D012
+        lda #3
+        sta rast_phase
+        jmp irq_cia
+@top:   lda #51
+        jsr wait_ge
+        jsr mode_text
+        lda #57
+        sta $D012
+        lda #1
+        sta rast_phase
+        jmp irq_cia
+@stage: lda #59
+        jsr wait_ge
+        jsr mode_bitmap
+        lda #216
+        sta $D012
+        lda #2
+        sta rast_phase
+        jmp irq_cia
+@bottom: lda #218
+        jsr wait_ge
+        jsr mode_text
+        lda #250
+        sta $D012
+        lda #3
+        sta rast_phase
+        jmp irq_cia
 
-@cia:   lda $DC0D
+; Wait until the raster is at or past A. Targets are all below line 256.
+; If the IRQ is late enough that the raster has wrapped into the next
+; frame's upper half, return at once so the handler cannot stall until
+; the target line comes around again.
+wait_ge:
+        sta rast_want
+@w:     lda $D011
+        bmi @late
+        lda $D012
+        cmp rast_want
+        bcc @w
+@late:  rts
+
+irq_cia:
+        lda $DC0D
         and #$01
         beq @out
         inc music_tick
@@ -119,17 +181,53 @@ irq_handler:
         pla
         rti
 
+; Bank 2 text: screen $8000, charset copied to $8800.
+mode_text:
+        lda #$3F
+        sta $DD02
+        lda $DD00
+        and #$FC
+        ora #$01
+        sta $DD00
+        lda #$1B
+        sta $D011
+        lda #$C8
+        sta $D016
+        lda #$02
+        sta $D018
+        rts
+
+; Bank 2 multicolor bitmap: matrix $8000, bitmap $A000.
+mode_bitmap:
+        lda #$3F
+        sta $DD02
+        lda $DD00
+        and #$FC
+        ora #$01
+        sta $DD00
+        lda #$3B
+        sta $D011
+        lda #$D8
+        sta $D016
+        lda #$08
+        sta $D018
+        rts
+
 nmi_stub:
         rti
 
 wait_frame:
-        lda #0
-        sta frame_flag
+        ; If the last loop already missed the frame IRQ, return at once.
+        ; Clearing the flag first would wait out a second frame and make a
+        ; slightly late loop look twice as slow.
+        lda frame_flag
+        bne @late
 @w:     lda frame_flag
         beq @w
+@late:  lda #0
+        sta frame_flag
         rts
 
         .data
-; Filled by main after PAL/NTSC detection. NTSC 17045, PAL 19656.
 hw_latch: .word 17045
         .export hw_latch

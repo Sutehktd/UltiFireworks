@@ -10,11 +10,16 @@
         .import port_dev, input_key
         .import hw_pal, hw_mhz, hw_mode, hw_reu_kb, hw_msg, hw_turbo_kind, hw_uci
         .import hw_detect
-        .import fw_burst, fw_step, fw_active, fw_init
+        .import fw_launch, fw_step, fw_render, fw_active, fw_init, fw_clock
+        .import fw_type, fw_size, fw_speed, fw_trail, fw_count, fw_fps
+        .import fw_name, fw_next_type, fw_prev_type, fw_apply_type
+        .import fw_color
+        .import bm_enter, bm_leave, split_on, bm_keep_colors
         .import reu_present
 
         .bss
 ui_want_exit: .res 1
+help_kind:    .res 1
 screen_id:    .res 1
 menu_open:    .res 1          ; $FF = none, else menu index
 menu_item:    .res 1
@@ -40,6 +45,9 @@ stub_item:    .res 1
 ui_init:
         lda #0
         sta ui_want_exit
+        lda #$FF
+        sta help_kind
+        lda #0
         sta menu_open
         lda #$FF
         sta menu_open
@@ -58,6 +66,7 @@ ui_init:
 
 ; ---------------------------------------------------------------- frame
 ui_frame:
+        jsr sync_stage
         jsr ptr_cell
         jsr hover_menu
         lda menu_open
@@ -75,11 +84,41 @@ ui_frame:
 :       lda rclick_edge
         beq :+
         jsr handle_cancel
-:       lda fw_active
-        beq :+
+:               lda screen_id
+        cmp #SCR_LIVE
+        bne :+
         jsr fw_step
+        lda split_on
+        beq :+
+        jsr fw_render
+        ; The menu bar is drawn when live play starts. Redrawing it every
+        ; frame costs more than a 1 MHz frame and tears the top row.
 :       jsr draw_help
         rts
+
+; Bitmap stage while live play is unobstructed. Menus and dialogs switch
+; back to crisp text, then the stage returns.
+sync_stage:
+        lda screen_id
+        cmp #SCR_LIVE
+        bne @text
+        lda menu_open
+        cmp #$FF
+        bne @text
+        lda dlg_on
+        ora msg_on
+        bne @text
+        lda split_on
+        bne @r
+        jsr bm_enter
+        jsr fw_clock
+        jsr draw_live
+        rts
+@text:  lda split_on
+        beq @r
+        jsr bm_leave
+        jsr draw_current
+@r:     rts
 
 ptr_cell:
         lda ptr_x+1
@@ -315,6 +354,9 @@ handle_click:
 :       cmp #SCR_LIVE
         bne :+
         jmp live_click
+:       cmp #SCR_GALLERY
+        bne :+
+        jmp click_gallery
 :       cmp #SCR_HW
         bne :+
         jmp click_hw
@@ -431,9 +473,6 @@ run_item:
         lda #SCR_LIVE
         sta screen_id
         jsr draw_current
-        lda #20
-        ldy #8
-        jsr fw_burst
         rts
 :       cmp #ACT_HW
         bne :+
@@ -460,10 +499,18 @@ run_item:
         lda #SCR_LIVE
         sta screen_id
         jsr draw_current
-        lda #20
-        ldy #8
-        jsr fw_burst
+        lda #$FF
+        ldx #80
+        ldy #48
+        jsr fw_launch
         rts
+:       cmp #ACT_GALLERY
+        bne :+
+        lda #SCR_GALLERY
+        sta screen_id
+        lda #0
+        sta gal_page
+        jmp draw_current
 :       ; stub: remember the item label
         lda stub_item
         sta tmp
@@ -589,10 +636,138 @@ show_stub:
         rts
 
 live_click:
+        lda cell_r
+        cmp #21
+        beq live_type_click
+        cmp #22
+        beq live_param_click
+        lda cell_r
+        cmp #1
+        bcc @r
+        cmp #21
+        bcs @r
+        lda ptr_x+1
+        lsr
+        lda ptr_x
+        ror
+        lsr
+        tax
+        lda ptr_y
+        tay
+        lda #$FF
+        jsr fw_launch
+@r:     rts
+
+live_type_click:
         lda cell_c
-        ldy cell_r
-        jsr fw_burst
+        cmp #2
+        bcs :+
         rts
+:       cmp #5
+        bcs :+
+        jsr fw_prev_type
+        jmp draw_live
+:       cmp #28
+        bcc @r
+        cmp #36
+        bcs @r
+        lda #SCR_GALLERY
+        sta screen_id
+        lda #0
+        sta gal_page
+        jsr draw_current
+@r:     rts
+
+live_param_click:
+        lda cell_c
+        cmp #6
+        bcs :+
+        lda fw_size
+        beq @d
+        dec fw_size
+        jmp @d
+:       cmp #12
+        bcs :+
+        lda fw_size
+        cmp #12
+        bcs @d
+        inc fw_size
+        jmp @d
+:       cmp #22
+        bcs :+
+        lda fw_speed
+        beq @d
+        dec fw_speed
+        jmp @d
+:       cmp #28
+        bcs :+
+        lda fw_speed
+        cmp #12
+        bcs @d
+        inc fw_speed
+        jmp @d
+:               cmp #34
+        bcs :+
+        lda fw_trail
+        cmp #8
+        bcs @d
+        inc fw_trail
+        jmp @d
+:       lda fw_color
+        clc
+        adc #1
+        and #15
+        bne :+
+        lda #1
+:       sta fw_color
+@d:     jsr draw_live
+        rts
+
+click_gallery:
+        lda cell_r
+        cmp #22
+        bne @item
+        lda cell_c
+        cmp #4
+        bcc @r
+        cmp #12
+        bcs :+
+        lda gal_page
+        beq @r
+        dec gal_page
+        jmp draw_gallery
+:       cmp #20
+        bcc @r
+        cmp #28
+        bcs @r
+        lda gal_page
+        cmp #1
+        bcs @r
+        inc gal_page
+        jmp draw_gallery
+@item:  lda cell_r
+        cmp #3
+        bcc @r
+        cmp #14
+        bcs @r
+        sec
+        sbc #3
+        sta tmp
+        lda gal_page
+        beq :+
+        lda tmp
+        clc
+        adc #11
+        sta tmp
+:       lda tmp
+        cmp #FW_TYPES
+        bcs @r
+        sta fw_type
+        jsr fw_apply_type
+        lda #SCR_LIVE
+        sta screen_id
+        jsr draw_current
+@r:     rts
 
 ; ---------------------------------------------------------------- text
 type_key:
@@ -630,6 +805,8 @@ type_key:
 
 ; ---------------------------------------------------------------- draw
 draw_current:
+        lda #$FF
+        sta help_kind
         lda screen_id
         cmp #SCR_HOME
         bne :+
@@ -637,6 +814,9 @@ draw_current:
 :       cmp #SCR_LIVE
         bne :+
         jmp draw_live
+:       cmp #SCR_GALLERY
+        bne :+
+        jmp draw_gallery
 :       cmp #SCR_HW
         bne :+
         jmp draw_hw
@@ -753,25 +933,51 @@ ascii_put:
 draw_help:
         ; Reprint in place and pad with spaces. Clearing the row first
         ; left a blank help line on any frame the raster caught mid-draw.
-        lda #24
+        ; Skip the redraw when the line has not changed: at 1 MHz the
+        ; reprint costs most of a frame.
+        lda typing
+        beq :+
+        lda #1
+        jmp @kind
+:       lda menu_open
+        cmp #$FF
+        beq :+
+        lda #2
+        jmp @kind
+:       lda screen_id
+        cmp #SCR_LIVE
+        bne :+
+        lda #3
+        jmp @kind
+:       lda #0
+@kind:  cmp help_kind
+        beq @same
+        sta help_kind
+        jmp @draw
+@same:  rts
+@draw:  lda #24
         sta cur_row
         lda #0
         sta cur_col
         lda #7
         sta cur_colr
-        lda typing
-        beq :+
+        lda help_kind
+        bne :+
+        lda #<s_homehelp
+        ldy #>s_homehelp
+        jmp @p
+:       cmp #1
+        bne :+
         lda #<s_typehelp
         ldy #>s_typehelp
         jmp @p
-:       lda menu_open
-        cmp #$FF
-        beq :+
+:       cmp #2
+        bne :+
         lda #<s_menuhelp
         ldy #>s_menuhelp
         jmp @p
-:       lda #<s_homehelp
-        ldy #>s_homehelp
+:       lda #<s_livehint
+        ldy #>s_livehint
 @p:     jsr print_at
 @pad:   lda cur_col
         cmp #40
@@ -970,6 +1176,8 @@ label_ptr:
         rts
 
 draw_live:
+        lda split_on
+        bne @split
         jsr cls
         jsr draw_bar
         jsr draw_sky
@@ -981,6 +1189,146 @@ draw_live:
         sta cur_colr
         lda #<s_livehint
         ldy #>s_livehint
+        jsr print_at
+        jsr draw_status
+        rts
+@split: lda #$FF
+        sta help_kind
+        jsr bm_keep_colors
+        jsr draw_bar
+        lda #21
+        sta cur_row
+        lda #0
+        sta cur_col
+        lda #0
+        sta cur_colr
+        lda #$20
+        ldx #40
+        jsr hline
+        lda #21
+        sta cur_row
+        lda #1
+        sta cur_col
+        lda #1
+        sta cur_colr
+        lda #<s_prev
+        ldy #>s_prev
+        jsr print_at
+        lda fw_type
+        jsr fw_name
+        jsr print_at
+        lda #21
+        sta cur_row
+        lda #22
+        sta cur_col
+        lda #<s_next
+        ldy #>s_next
+        jsr print_at
+        lda #21
+        sta cur_row
+        lda #28
+        sta cur_col
+        lda #<s_types
+        ldy #>s_types
+        jsr print_at
+        lda #22
+        sta cur_row
+        lda #0
+        sta cur_col
+        lda #0
+        sta cur_colr
+        lda #$20
+        ldx #40
+        jsr hline
+        lda #22
+        sta cur_row
+        lda #1
+        sta cur_col
+        lda #1
+        sta cur_colr
+        lda #<s_size
+        ldy #>s_size
+        jsr print_at
+        lda fw_size
+        jsr print_dec
+        lda #<s_spd
+        ldy #>s_spd
+        jsr print_at
+        lda fw_speed
+        jsr print_dec
+        lda #<s_trl
+        ldy #>s_trl
+        jsr print_at
+        lda fw_trail
+        jsr print_dec
+        lda #<s_col
+        ldy #>s_col
+        jsr print_at
+        lda fw_color
+        jsr print_dec
+        jsr draw_status
+        rts
+
+draw_gallery:
+        jsr cls
+        jsr draw_bar
+        lda #1
+        sta cur_row
+        lda #2
+        sta cur_col
+        lda #7
+        sta cur_colr
+        lda #<s_galtitle
+        ldy #>s_galtitle
+        jsr print_at
+        lda #0
+        sta tmp
+@row:   lda tmp
+        cmp #11
+        bcs @nav
+        lda gal_page
+        beq :+
+        lda tmp
+        clc
+        adc #11
+        jmp @id
+:       lda tmp
+@id:    cmp #FW_TYPES
+        bcs @nav
+        sta stub_item
+        lda tmp
+        clc
+        adc #3
+        sta cur_row
+        lda #4
+        sta cur_col
+        lda stub_item
+        cmp fw_type
+        bne :+
+        lda #7
+        jmp @c
+:       lda #1
+@c:     sta cur_colr
+        lda stub_item
+        jsr fw_name
+        jsr print_at
+        inc tmp
+        jmp @row
+@nav:   lda #22
+        sta cur_row
+        lda #4
+        sta cur_col
+        lda #1
+        sta cur_colr
+        lda #<s_gprev
+        ldy #>s_gprev
+        jsr print_at
+        lda #22
+        sta cur_row
+        lda #20
+        sta cur_col
+        lda #<s_gnext
+        ldy #>s_gnext
         jsr print_at
         jsr draw_status
         rts
@@ -1336,6 +1684,7 @@ draw_msg:
         .bss
 menu_x:     .res 1
 item_count: .res 1
+gal_page:   .res 1
 
         .rodata
 ACT_STUB = 0
@@ -1346,6 +1695,7 @@ ACT_HW   = 4
 ACT_HELP = 5
 ACT_TEXT = 6
 ACT_BURST= 7
+ACT_GALLERY = 8
 
 ; Hit boxes include the spaces around each title so the pointer tip
 ; does not have to land on a letter.
@@ -1360,7 +1710,7 @@ actions:
         ; Edit
         .byte ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB
         ; Add: Firework, Banner, Music, Stop, Scene, Marker, Volley, Finale
-        .byte ACT_BURST, ACT_TEXT, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB
+        .byte ACT_GALLERY, ACT_TEXT, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB
         ; Design
         .byte ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB
         ; View
@@ -1388,6 +1738,16 @@ s_homehelp: .byte "Click a menu. Fire selects. F1 Help.", 0
 s_menuhelp: .byte "Click an item. RUN/STOP closes the menu.", 0
 s_typehelp: .byte "Type, RETURN accepts, RUN/STOP cancels.", 0
 s_livehint: .byte "Click the sky or press fire.", 0
+s_prev:     .byte "< ", 0
+s_next:     .byte " >", 0
+s_types:    .byte "[Types]", 0
+s_size:     .byte "- Size ", 0
+s_spd:      .byte " +  - Speed ", 0
+s_trl:      .byte " +  Trail ", 0
+s_col:      .byte "  Col ", 0
+s_galtitle: .byte "Choose a firework", 0
+s_gprev:    .byte "[ Previous ]", 0
+s_gnext:    .byte "[ Next ]", 0
 s_hwtitle:  .byte "Settings: Hardware", 0
 s_speed:    .byte "CPU MHz: ", 0
 s_ispal:    .byte "Video: PAL", 0

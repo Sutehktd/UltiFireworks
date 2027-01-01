@@ -11,7 +11,7 @@ TARGET  := $(BUILD)/ultifireworks
 CFG     := src/ultifireworks.cfg
 
 SRCS    := src/main.s src/hw.s src/reu.s src/irq.s src/input.s \
-           src/video.s src/ui.s src/firework.s src/disk.s
+           src/video.s src/bitmap.s src/ui.s src/firework.s src/disk.s
 OBJS    := $(SRCS:src/%.s=$(BUILD)/%.o)
 
 .PHONY: all clean disk

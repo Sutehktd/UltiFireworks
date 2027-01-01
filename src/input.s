@@ -38,6 +38,7 @@ dc00_save:   .res 1
 rawd:        .res 1
 porti:       .res 1
 key_bits:    .res 1
+joyforce:    .res 1          ; port-1 bits held low, forced high during key scan
 key_mask:    .res 1
 joy_bits:    .res 1
 rbtn_now:    .res 1
@@ -396,10 +397,25 @@ buttons:
 scan_key:
         lda #0
         sta shift_on
+        ; Port 1 fire and directions share CIA1 port B with the keyboard
+        ; rows. A mouse click otherwise reads as F1 (column 0, row 4).
+        ; Sample the port here: the earlier joystick read can land just
+        ; before the button goes down, and one false F1 opens the Help menu.
+        lda $DC00
+        pha
+        lda #$FF
+        sta $DC00
+        lda $DC01
+        eor #$FF
+        and #$1F
+        sta joyforce
+        pla
+        sta $DC00
         ; shift keys: left shift row 1 col 7, right shift row 6 col 4
         lda #%11111101
         sta $DC00
         lda $DC01
+        ora joyforce
         and #$80
         bne :+
         lda #1
@@ -407,6 +423,7 @@ scan_key:
 :       lda #%10111111
         sta $DC00
         lda $DC01
+        ora joyforce
         and #$10
         bne :+
         lda #1
@@ -418,6 +435,7 @@ scan_key:
 @col:   lda key_mask
         sta $DC00
         lda $DC01
+        ora joyforce
         sta key_bits
         ldy #0
 @row:   lda key_bits

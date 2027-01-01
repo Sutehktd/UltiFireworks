@@ -27,9 +27,18 @@ SECOND   = $FF93
 SPRDATA  = $0340
 SPRPTR   = $07F8
 
-; Particle pool for the milestone test burst. This is the current working
-; set, not a product cap: the engine milestone allocates from free RAM.
-FW_MAX   = 64
+; Live-play VIC bank 2 layout. Particle storage is allocated at runtime
+; from the RAM between the end of BSS and $7C00, plus REU pages in full mode.
+BITMAP   = $A000
+BSCREEN  = $8000
+BBACK    = $C000
+SPRDATA2 = $8C00
+SPRPTR2  = $83F8
+
+; Stage occupies character rows 1..20 (bitmap y 8..167).
+STAGE_TOP = 8
+STAGE_BOT = 168
+FW_TYPES  = 22
 
 ; Port classification
 DEV_NONE = 0
@@ -49,3 +58,4 @@ SCR_HELP = 4
 SCR_TEXT = 5
 SCR_STUB = 6
 SCR_MSG  = 7
+SCR_GALLERY = 8

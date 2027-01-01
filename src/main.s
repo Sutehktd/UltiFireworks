@@ -5,7 +5,7 @@
         .import irq_install, irq_remove, wait_frame, hw_latch
         .import video_init, input_init, input_poll
         .import ui_init, ui_frame, ui_want_exit
-        .import place_sprite
+        .import place_sprite, split_on
 
         .segment "LOADADDR"
         .word $0801
@@ -45,7 +45,17 @@ start:
 loop:   jsr wait_frame
         jsr input_poll
         jsr ui_frame
-        lda ui_want_exit
+        ; Live play draws in VIC bank 2. Re-select it every frame so a
+        ; stray bank change cannot leave the VIC showing the wrong RAM.
+        lda split_on
+        beq @exit
+        lda #$3F
+        sta $DD02
+        lda $DD00
+        and #$FC
+        ora #$01
+        sta $DD00
+@exit:  lda ui_want_exit
         beq loop
 
         jsr irq_remove
