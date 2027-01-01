@@ -36,6 +36,7 @@ live:       .res 2
 last_fr:    .res 1
 elapsed:    .res 1
 late:       .res 1
+step_n:     .res 1          ; particle slots to update this frame
 tmp:        .res 1
 tmp2:       .res 1
 ang:        .res 1
@@ -344,14 +345,15 @@ release:
         rts
 
 ; C=1 when every live slot is in RAM and the index fits in Y.
+; Slots past 255 use the 16-bit path, including REU spill slots.
 ram_fast:
         lda fw_count+1
         bne @no
-        lda ram_cap+1
-        bne @yes
         lda fw_count
-        cmp ram_cap
         beq @yes
+        cmp ram_cap
+        bcc @yes
+        beq @yes                ; slots 0..count-1 are still in RAM
         bcs @no
 @yes:   sec
         rts
@@ -394,7 +396,7 @@ set_bases:
         sta p_px+3,x
         inx
         inx
-        cpx #22
+        cpx #24                 ; include the aim field
         bne @f
         lda #1
         sta bases_ok
@@ -428,7 +430,7 @@ bind:
         sta p_px+3,x
         inx
         inx
-        cpx #22
+        cpx #24                 ; include the aim field
         bne @f
         rts
 
@@ -553,8 +555,12 @@ fw_step:
         jsr ram_fast
         bcc @lp
         jsr set_bases
+        ; Update only the slots that existed at the start of the frame.
+        ; A burst may allocate more, and those sparks move on the next frame.
+        lda fw_count
+        sta step_n
         ldy #0
-@flp:   cpy fw_count
+@flp:   cpy step_n
         bcc @flive
         jmp @fin
 @flive: lda (p_life),y
@@ -566,18 +572,21 @@ fw_step:
         sta slot+1
         sta idx+1
         jsr step_one
-        ldy py
+        ; burst_now rebinds the slot, so read life from the saved index.
+        ldy idx
         lda (p_life),y
         beq @fdead
         inc live
         bne @fnx
         inc live+1
         jmp @fnx
-@fdead: jsr release
+@fdead: sty slot
+        lda #0
+        sta slot+1
+        jsr release
 @fnx:   ldy idx
         iny
-        bne @flp
-        jmp @fin
+        jmp @flp
 @lp:    lda idx+1
         cmp fw_count+1
         bcc @one
@@ -1001,31 +1010,61 @@ burst_now:
 @round: jsr burst_round
         rts
 
+; ncol = base * size / 8 * density / 8. The products need 16 bits:
+; a size-8 peony is 36*8, which does not fit in one byte.
 scaled_count:
-        lda ncol
-        sta tmp
         lda #0
+        sta tmp
+        sta tmp2
         ldx fw_size
-        beq @z
-@m:     clc
-        adc tmp
+        beq @sized
+@m:     lda tmp
+        clc
+        adc ncol
+        sta tmp
+        lda tmp2
+        adc #0
+        sta tmp2
         dex
         bne @m
-@z:     lsr
-        lsr
-        lsr
+        ldx #3
+@s1:    lsr tmp2
+        ror tmp
+        dex
+        bne @s1
+@sized: lda tmp2
+        beq :+
+        lda #255
+        sta tmp
+:       lda tmp
         sta ncol
         lda #0
         sta tmp
-        lda ncol
+        sta tmp2
         ldx fw_density
-@d:     clc
+        beq @densed
+        lda ncol
+        beq @densed
+@d:     lda tmp
+        clc
         adc ncol
+        sta tmp
+        lda tmp2
+        adc #0
+        sta tmp2
         dex
         bne @d
-        lsr
-        lsr
-        lsr
+        ldx #3
+@s2:    lsr tmp2
+        ror tmp
+        dex
+        bne @s2
+@densed:
+        lda tmp2
+        beq :+
+        lda #255
+        sta tmp
+:       lda tmp
         sta ncol
         cmp #6
         bcs :+
@@ -1398,8 +1437,7 @@ fw_render:
         jsr bm_spark
         ldy idx
 @fnx:   iny
-        bne @flp
-        jmp @d
+        jmp @flp
 @lp:    lda idx+1
         cmp fw_count+1
         bcc @one
