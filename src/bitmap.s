@@ -461,7 +461,9 @@ bm_restore:
         sta bm_cell
         lda dl_hi_fixed,x
         sta bm_cell+1
+        stx bm_row
         jsr restore_one
+        ldx bm_row
         inx
         bne @fast
         jmp @cells
