@@ -140,7 +140,96 @@ bm_backdrop:
         jsr draw_city
         jsr copy_back
         jsr mirror_under
+        jsr save_colors
         rts
+
+; Stage colour matrix, rows 1-20, kept at $8400 so a burst can put the
+; sky and building colours back. Bitmap restore alone leaves spark colours.
+save_colors:
+        ldx #0
+@c:     lda BSCREEN+40,x
+        sta $8400,x
+        lda BSCREEN+40+$100,x
+        sta $8500,x
+        lda BSCREEN+40+$200,x
+        sta $8600,x
+        inx
+        bne @c
+        ldx #0
+@d:     lda BSCREEN+40+$300,x
+        sta $8700,x
+        inx
+        cpx #32
+        bne @d
+        rts
+
+restore_colors:
+        ldx #0
+@c:     lda $8400,x
+        sta BSCREEN+40,x
+        lda $8500,x
+        sta BSCREEN+40+$100,x
+        lda $8600,x
+        sta BSCREEN+40+$200,x
+        inx
+        bne @c
+        ldx #0
+@d:     lda $8700,x
+        sta BSCREEN+40+$300,x
+        inx
+        cpx #32
+        bne @d
+        rts
+
+; bm_cell points at cell_fl. Put that cell's backdrop colour back.
+restore_cell_color:
+        lda bm_cell
+        sec
+        sbc #<cell_fl
+        sta srcp
+        lda bm_cell+1
+        sbc #>cell_fl
+        sta srcp+1
+        ; Stage cells start at offset 40. Leave text rows alone.
+        lda srcp+1
+        bne @go
+        lda srcp
+        cmp #40
+        bcc @r
+@go:    lda srcp
+        cmp #<840
+        lda srcp+1
+        sbc #>840
+        bcs @r
+        lda srcp
+        sec
+        sbc #40
+        sta srcp
+        lda srcp+1
+        sbc #0
+        sta srcp+1
+        lda srcp
+        clc
+        adc #<$8400
+        sta bm_addr
+        lda srcp+1
+        adc #>$8400
+        sta bm_addr+1
+        ldy #0
+        lda (bm_addr),y
+        pha
+        lda bm_cell
+        sec
+        sbc #<cell_fl
+        sta bm_addr
+        lda bm_cell+1
+        sbc #>cell_fl
+        clc
+        adc #>BSCREEN
+        sta bm_addr+1
+        pla
+        sta (bm_addr),y
+@r:     rts
 
 ; $B000-$BFFF of the bitmap is restored from backdrop bytes that sit under
 ; I/O at $D000-$DFFF. Keep a RAM mirror at $9000 so restore never banks
@@ -229,6 +318,7 @@ copy_back_ram:
 
 ; Put the clean backdrop back on the bitmap.
 bm_refresh:
+        jsr restore_colors
 restore_back:
         lda #<$C000
         sta bm_addr
@@ -516,6 +606,7 @@ bm_restore:
         sta cell_fl+$2E8,x
         inx
         bne @all
+        jsr restore_colors
         lda #0
         sta dc_ov
         sta dc_n
@@ -532,6 +623,7 @@ bm_restore:
         lda (bm_cell),y
         and #$80
         sta (bm_cell),y
+        jsr restore_cell_color
         inx
         jmp @dc
 @dcdone:
