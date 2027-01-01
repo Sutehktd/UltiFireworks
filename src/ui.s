@@ -667,6 +667,12 @@ live_type_click:
         bcs :+
         jsr fw_prev_type
         jmp draw_live
+:       cmp #20
+        bcc @r
+        cmp #27
+        bcs :+
+        jsr fw_next_type
+        jmp draw_live
 :       cmp #28
         bcc @r
         cmp #36

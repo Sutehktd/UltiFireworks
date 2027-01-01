@@ -535,9 +535,23 @@ fw_clock:
 
 fw_step:
         lda fw_active
-        bne :+
-        rts
-:       lda frame_count
+        bne @run
+        ; Recover density while the stage is idle and frames are on time.
+        lda frame_count
+        sec
+        sbc last_fr
+        sta elapsed
+        lda frame_count
+        sta last_fr
+        lda elapsed
+        cmp #2
+        bcs @idle
+        lda fw_density
+        cmp #8
+        bcs @idle
+        inc fw_density
+@idle:  rts
+@run:   lda frame_count
         sec
         sbc last_fr
         sta elapsed
