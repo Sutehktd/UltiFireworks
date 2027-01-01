@@ -564,8 +564,10 @@ fw_step:
         bcc @flive
         jmp @fin
 @flive: lda (p_life),y
-        beq @fnx
-        sty py
+        bne @fstep
+        ; Dead slots keep Y. Reloading idx here would repeat a hole forever.
+        jmp @fnext
+@fstep: sty py
         sty slot
         sty idx
         lda #0
@@ -577,15 +579,15 @@ fw_step:
         lda (p_life),y
         beq @fdead
         inc live
-        bne @fnx
+        bne @fnext
         inc live+1
-        jmp @fnx
+        jmp @fnext
 @fdead: sty slot
         lda #0
         sta slot+1
         jsr release
-@fnx:   ldy idx
-        iny
+        ldy idx
+@fnext: iny
         jmp @flp
 @lp:    lda idx+1
         cmp fw_count+1
