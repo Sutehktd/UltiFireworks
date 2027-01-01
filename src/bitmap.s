@@ -47,6 +47,9 @@ line_lo:   .res 200        ; bitmap address of each scanline, x = 0
 line_hi:   .res 200
 bit_i:     .res 2
 lines_ok:  .res 1
+last_cell: .res 2
+last_col:  .res 1
+last_slot: .res 1
 
         .code
 
@@ -435,6 +438,8 @@ bm_keep_colors:
 ; Each dirty entry already holds the clean background byte, so restore
 ; does not bank out I/O and does not hold off the raster split.
 bm_restore:
+        lda #$FF
+        sta last_col
         lda dirty_ov
         beq @list
         jsr restore_back
@@ -447,7 +452,20 @@ bm_restore:
 @list:  lda dirty_n
         ora dirty_n+1
         beq @cells
-        lda #0
+        lda dirty_n+1
+        bne @wide
+        ldx #0
+@fast:  cpx dirty_n
+        beq @cells
+        lda dl_lo_fixed,x
+        sta bm_cell
+        lda dl_hi_fixed,x
+        sta bm_cell+1
+        jsr restore_one
+        inx
+        bne @fast
+        jmp @cells
+@wide:  lda #0
         sta bm_addr
         sta bm_addr+1
 @lp:    lda bm_addr
@@ -468,15 +486,7 @@ bm_restore:
         sta bm_cell
         lda dl_hi_fixed+$100,x
         sta bm_cell+1
-@got:   lda bm_cell+1
-        cmp #$A0
-        bcc @skiprest
-        cmp #$C0
-        bcs @skiprest
-        jsr clean_byte
-        ldy #0
-        sta (bm_cell),y
-        jsr clear_one_bit
+@got:   jsr restore_one
 @skiprest:
         inc bm_addr
         bne @lp
@@ -538,20 +548,162 @@ bm_plot:
         jmp bm_plot_raw
 @no:    rts
 
-; Two multicolor pixels side by side. One spark, one call.
+; Two multicolor pixels side by side, plus the scanline below so the
+; spark stays visible. Address, colour, and masks are computed once.
 bm_spark:
-        jsr clip_stage
+        lda plot_y
+        cmp #STAGE_TOP
+        bcc @out
+        cmp #STAGE_BOT
+        bcs @out
+        ldx plot_x
+        cpx #160
+        bcs @out
+        lda plot_y
+        cmp horizon,x
+        bcc @go
+@out:   rts
+@go:    lda lines_ok
+        bne :+
+        jsr build_lines
+:       ldy plot_y
+        lda line_lo,y
+        sta bm_addr
+        lda line_hi,y
+        sta bm_addr+1
+        lda plot_x
+        lsr
+        lsr
+        sta bm_col
+        tax
+        lda bm_addr
+        clc
+        adc col8,x
+        sta bm_addr
+        bcc :+
+        inc bm_addr+1
+:               lda plot_y
+        lsr
+        lsr
+        lsr
+        sta bm_row
+        lda bm_addr
+        sta save_addr
+        lda bm_addr+1
+        sta save_addr+1
+        jsr choose_fast
+        lda save_addr
+        sta bm_addr
+        lda save_addr+1
+        sta bm_addr+1
+        jsr spark_line
+        ; Second scanline, same colour slot.
+        lda plot_y
+        and #7
+        cmp #7
+        beq @no
+        lda plot_y
+        clc
+        adc #1
+        cmp #STAGE_BOT
         bcs @no
-        jsr bm_plot_raw
+        ldx plot_x
+        cmp horizon,x
+        bcs @no
+        inc plot_y
+        ldy plot_y
+        lda line_lo,y
+        sta bm_addr
+        lda line_hi,y
+        sta bm_addr+1
+        lda bm_col
+        tax
+        lda bm_addr
+        clc
+        adc col8,x
+        sta bm_addr
+        bcc :+
+        inc bm_addr+1
+:       jsr spark_line
+        dec plot_y
+@no:    rts
+
+; Paint plot_x and, when it is on stage, plot_x+1 on the scanline in bm_addr.
+spark_line:
+        lda plot_x
+        and #3
+        cmp #3
+        beq @split
+        and #1
+        bne @split
+        ; Even x: both pixels sit in this byte.
+        lda plot_x
+        and #3
+        beq @left
+        ldx bm_slot
+        lda pair_r0-1,x
+        sta bm_bits
+        lda #$F0
+        sta bm_mask
+        jmp @onebyte
+@left:  ldx bm_slot
+        lda pair_l0-1,x
+        sta bm_bits
+        lda #$0F
+        sta bm_mask
+@onebyte:
+        jsr bm_dirty
+        jmp bm_mc_store
+@split: jsr spark_one
         lda plot_x
         cmp #159
-        bcs @no
+        bcs @done
         inc plot_x
-        jsr clip_stage
+        ldx plot_x
+        lda plot_y
+        cmp horizon,x
         bcs @back
-        jsr bm_plot_raw
+        lda bm_addr
+        clc
+        adc #8
+        sta bm_addr
+        bcc :+
+        inc bm_addr+1
+:       jsr spark_one
+        lda bm_addr
+        sec
+        sbc #8
+        sta bm_addr
+        bcs @back
+        dec bm_addr+1
 @back:  dec plot_x
-@no:    rts
+@done:  rts
+
+spark_one:
+        lda plot_x
+        and #3
+        tax
+        lda bm_slot
+        cmp #2
+        beq @s2
+        cmp #3
+        beq @s3
+        lda mc1,x
+        sta bm_bits
+        lda mcclr,x
+        sta bm_mask
+        jmp @st
+@s2:    lda mc2,x
+        sta bm_bits
+        lda mcclr,x
+        sta bm_mask
+        jmp @st
+@s3:    lda mc3,x
+        sta bm_bits
+        lda mcclr,x
+        sta bm_mask
+@st:    jsr bm_dirty
+        jmp bm_mc_store
 
 clip_stage:
         lda plot_y
@@ -848,6 +1000,44 @@ bm_dirty:
         sta dirty_ov
         rts
 
+restore_one:
+        lda bm_cell+1
+        cmp #$A0
+        bcc @no
+        cmp #$C0
+        bcs @no
+        jsr clean_byte
+        ldy #0
+        sta (bm_cell),y
+        jsr clear_one_bit
+@no:    rts
+
+; Reuse the last cell colour when several sparks land together.
+choose_fast:
+        jsr cell_index
+        lda bm_cell
+        cmp last_cell
+        bne @miss
+        lda bm_cell+1
+        cmp last_cell+1
+        bne @miss
+        lda plot_col
+        cmp last_col
+        bne @miss
+        lda last_slot
+        sta bm_slot
+        rts
+@miss:  jsr bm_choose
+        lda bm_cell
+        sta last_cell
+        lda bm_cell+1
+        sta last_cell+1
+        lda plot_col
+        sta last_col
+        lda bm_slot
+        sta last_slot
+        rts
+
 ; A = clean backdrop byte for the bitmap address in bm_cell.
 clean_byte:
         lda bm_cell
@@ -979,6 +1169,9 @@ mc2:    .byte $80, $20, $08, $02
 mc3:    .byte $C0, $30, $0C, $03
 bitmsk: .byte $01, $02, $04, $08, $10, $20, $40, $80
 bitnot: .byte $FE, $FD, $FB, $F7, $EF, $DF, $BF, $7F
+; Pair masks for colour slots 1, 2, and 3. Indexed from slot-1.
+pair_l0: .byte $50, $A0, $F0
+pair_r0: .byte $05, $0A, $0F
 
 star_x: .byte 6, 20, 40, 55, 70, 88, 110, 130, 148, 30, 100, $FF
 star_y: .byte 14, 22, 12, 28, 18, 24, 16, 26, 20, 36, 34, 0

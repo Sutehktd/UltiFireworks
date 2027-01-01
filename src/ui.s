@@ -646,11 +646,11 @@ live_click:
         bcc @r
         cmp #21
         bcs @r
+        ; Pointer x is 0..319. The stage is 160 multicolor pixels.
         lda ptr_x+1
         lsr
         lda ptr_x
         ror
-        lsr
         tax
         lda ptr_y
         tay

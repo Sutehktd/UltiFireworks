@@ -343,6 +343,21 @@ release:
         sta free_ov
         rts
 
+; C=1 when every live slot is in RAM and the index fits in Y.
+ram_fast:
+        lda fw_count+1
+        bne @no
+        lda ram_cap+1
+        bne @yes
+        lda fw_count
+        cmp ram_cap
+        beq @yes
+        bcs @no
+@yes:   sec
+        rts
+@no:    clc
+        rts
+
 ; Slots below 256 stay in RAM and are addressed with Y. Higher slots, and
 ; any REU spill slot, rebuild the field pointers.
 use_slot:
@@ -535,6 +550,34 @@ fw_step:
         sta live+1
         sta idx
         sta idx+1
+        jsr ram_fast
+        bcc @lp
+        jsr set_bases
+        ldy #0
+@flp:   cpy fw_count
+        bcc @flive
+        jmp @fin
+@flive: lda (p_life),y
+        beq @fnx
+        sty py
+        sty slot
+        sty idx
+        lda #0
+        sta slot+1
+        sta idx+1
+        jsr step_one
+        ldy py
+        lda (p_life),y
+        beq @fdead
+        inc live
+        bne @fnx
+        inc live+1
+        jmp @fnx
+@fdead: jsr release
+@fnx:   ldy idx
+        iny
+        bne @flp
+        jmp @fin
 @lp:    lda idx+1
         cmp fw_count+1
         bcc @one
@@ -1327,9 +1370,36 @@ fw_render:
         lda fw_active
         bne :+
         rts
-:       lda #0
+:               lda #0
         sta idx
         sta idx+1
+        jsr ram_fast
+        bcc @lp
+        jsr set_bases
+        ldy #0
+@flp:   cpy fw_count
+        bcc @flive
+        jmp @d
+@flive: lda (p_life),y
+        beq @fnx
+        lda (p_px),y
+        sta plot_x
+        lda (p_py),y
+        sta plot_y
+        lda (p_fl),y
+        cmp #F_ROCKET
+        bne @fcol
+        lda #1
+        sta plot_col
+        jmp @fdraw
+@fcol:  lda (p_col),y
+        sta plot_col
+@fdraw: sty idx
+        jsr bm_spark
+        ldy idx
+@fnx:   iny
+        bne @flp
+        jmp @d
 @lp:    lda idx+1
         cmp fw_count+1
         bcc @one
