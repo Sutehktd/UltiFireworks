@@ -10,14 +10,14 @@ A C64 Ultimate take on Activision's 1985 **The Complete Computer Fireworks Celeb
 - **Real C64 keyboard** for all text (banners, file names). No on-screen keyboard.
 - **11 scenes in v1**: the six original Activision scenes plus New York Harbor with the Statue of Liberty, Paris at night with the Eiffel Tower, Sydney Harbour, a snowy Christmas village, and a tropical beach.
 - **No fixed caps**: limits come only from real hardware (CPU time per frame, RAM, REU, disk).
-- **Targets the C64 Ultimate / Ultimate 64 at 64 MHz with a REU**, plus a reduced mode for a stock 1 MHz C64. Both modes share the same show files.
+- **Requires a C64 Ultimate or Ultimate 64 with turbo enabled.** A stock 1 MHz C64 is not supported. An REU is used when present and is optional.
 - **JiffyDOS compatible**, unlike the original.
 - **Built-in songs first**; `.sid` import is planned for a later release.
-- **Standalone greeting-card programs**: export a show as a self-running PRG anyone can load and run.
+- **Standalone greeting-card programs**: export a show as a self-running PRG. The recipient needs a C64 Ultimate or Ultimate 64 with turbo enabled.
 
 ## Status
 
-Milestone 1, the UI shell, is in place. See [docs/MILESTONES.md](docs/MILESTONES.md) and the design spec in [docs/DESIGN.md](docs/DESIGN.md).
+Milestone 2, the firework engine, is in place on top of the UI shell. See [docs/MILESTONES.md](docs/MILESTONES.md) and the design spec in [docs/DESIGN.md](docs/DESIGN.md). Live play draws the stage in multicolor bitmap and launches the selected firework at the pointer. The release build refuses to run unless it measures at least 8 MHz.
 
 Written in 100% 6502 machine language with ca65 and ld65.
 
@@ -29,10 +29,12 @@ Requires [cc65](https://cc65.github.io/) (`ca65` and `ld65`). `c1541` from VICE 
 make
 ```
 
-That produces:
+That produces the release build:
 
 - `build/ultifireworks.prg` — loads at `$0801` with a BASIC stub (`RUN` or `SYS 2061`)
 - `build/ultifireworks.d64` — the same program on a disk image, if `c1541` is installed
+
+VICE cannot emulate Ultimate turbo. `make debug` builds `build/debug/ultifireworks.prg`, which skips the turbo check. That override is debug-only and is not in the release build.
 
 ```sh
 make clean
@@ -42,22 +44,22 @@ Build outputs stay out of git.
 
 ## Run in VICE
 
-Stock path, with a 16 MB REU and a 1351 mouse in port 1 plus a joystick in port 2:
+VICE path, with a 16 MB REU and a 1351 mouse in port 1 plus a joystick in port 2. Use the debug build: the release build measures 1 MHz on VICE and stops on the turbo-required screen.
 
 ```sh
 x64sc -default -reu -reusize 16384 \
   -controlport1device 3 -controlport2device 1 -joydev2 1 -mouse \
-  -autostartprgmode 1 -autostart build/ultifireworks.prg
+  -autostartprgmode 1 -autostart build/debug/ultifireworks.prg
 ```
 
-VICE cannot emulate C64 Ultimate turbo. On VICE the program measures 1 MHz, leaves the turbo registers alone, and stays in reduced mode. A stock machine with no REU starts on the home screen with no prompt. An REU without turbo shows a dismissible note that full mode needs Ultimate turbo.
+Warp mode can speed up screenshots. Real frame rates have to be checked on a C64 Ultimate or Ultimate 64.
 
 NTSC:
 
 ```sh
 x64sc -default -model ntsc -reu -reusize 16384 \
   -controlport1device 3 -mouse \
-  -autostartprgmode 1 -autostart build/ultifireworks.prg
+  -autostartprgmode 1 -autostart build/debug/ultifireworks.prg
 ```
 
 Swap the mouse and joystick by exchanging the two `controlport` device numbers.

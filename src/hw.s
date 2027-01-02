@@ -1,28 +1,33 @@
 ; hw.s — PAL/NTSC, CPU speed, turbo registers, Ultimate command interface,
-; REU, boot device, and full/reduced mode selection.
+; REU, and boot device.
 ;
 ; Turbo registers are read before they are written. A stock C64 leaves
 ; $D030/$D031 as unused VIC addresses (typically $FF); an arbitrary read is
 ; never treated as proof of turbo. Writability is a reversible read-back,
 ; and the original values are restored immediately. Measured speed, not the
-; requested index, selects the mode. Full mode needs >= 8 MHz and >= 512 KB.
+; requested index, decides whether the machine may run. UltiFireworks needs
+; at least 8 MHz. The REU is optional and is used when it is present.
+;
+; DEBUG_VICE is defined only by `make debug`. That build skips the turbo
+; check so VICE, which cannot emulate Ultimate turbo, can run the engine.
+; The release build leaves the check in place.
 
         .include "uf.inc"
         .export hw_detect, hw_measure
-        .export hw_pal, hw_mhz, hw_mode, hw_reu_kb, hw_bootdev
-        .export hw_turbo_kind, hw_uci, hw_msg
+        .export hw_pal, hw_mhz, hw_turbo_ok, hw_debug, hw_reu_kb, hw_bootdev
+        .export hw_turbo_kind, hw_uci
         .export turbo_save, turbo_slow, turbo_restore
         .import reu_detect, reu_banks, reu_present
 
         .bss
 hw_pal:        .res 1      ; 1 = PAL
 hw_mhz:        .res 1      ; measured MHz, clamped to 1..64
-hw_mode:       .res 1
+hw_turbo_ok:   .res 1      ; 1 when measured speed is at least 8 MHz
+hw_debug:      .res 1      ; 1 only in the VICE debug build
 hw_reu_kb:     .res 2      ; banks * 64
 hw_bootdev:    .res 1
 hw_turbo_kind: .res 1      ; 0 none, 1 U64 registers, 2 enable-bit
 hw_uci:        .res 1
-hw_msg:        .res 1      ; 1 = show the missing-feature notice
 orig30:        .res 1
 orig31:        .res 1
 sav30:         .res 1
@@ -96,6 +101,7 @@ hw_measure:
         sta elapsed+1
 
         lda blanked
+        and #$7F                ; do not turn the raster read bit into a compare bit
         sta $D011
         rts
 
@@ -299,35 +305,27 @@ reu_to_kb:
         bne @s
 @r:     rts
 
-; ---------------------------------------------------------------- mode
-hw_mode_sel:
-        lda #MODE_REDUCED
-        sta hw_mode
+; ---------------------------------------------------------------- turbo gate
+; Measured speed decides. A machine left at 1 MHz is refused even if the
+; turbo registers are present, because turbo is not actually enabled.
+hw_gate:
         lda #0
-        sta hw_msg
+        sta hw_turbo_ok
+        sta hw_debug
         lda hw_mhz
         cmp #8
         bcc @slow
-        ; turbo ok
-        lda hw_reu_kb+1
-        cmp #>512
-        bcc @needreu
-        bne @full
-        lda hw_reu_kb
-        cmp #<512
-        bcc @needreu
-@full:  lda #MODE_FULL
-        sta hw_mode
+        lda #1
+        sta hw_turbo_ok
         rts
-@needreu:
-        lda #1                  ; turbo without a sufficient REU
-        sta hw_msg
+@slow:
+.ifdef DEBUG_VICE
+        ; Debug-only. Not present in the release build.
+        lda #1
+        sta hw_debug
+        sta hw_turbo_ok
+.endif
         rts
-@slow:  lda reu_present
-        beq @r                  ; stock: reduced, no prompt
-        lda #1                  ; REU present, turbo missing
-        sta hw_msg
-@r:     rts
 
 ; ---------------------------------------------------------------- entry
 hw_detect:
@@ -344,5 +342,5 @@ hw_detect:
         jsr ticks_to_mhz
         jsr reu_detect
         jsr reu_to_kb
-        jsr hw_mode_sel
+        jsr hw_gate
         rts
