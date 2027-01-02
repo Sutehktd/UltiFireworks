@@ -5,7 +5,7 @@
         .include "uf.inc"
         .export bm_enter, bm_leave, bm_restore, bm_plot, bm_spark, bm_backdrop, bm_refresh
         .export bm_keep_colors
-        .export split_on, plot_x, plot_y, plot_col
+        .export split_on, plot_x, plot_y, plot_col, horizon
         .import video_text, video_live
 
         .segment "ZEROPAGE"

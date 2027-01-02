@@ -9,7 +9,7 @@
         .export fw_type, fw_size, fw_speed, fw_color, fw_trail
         .export fw_count, fw_cap, fw_fps, fw_density, fw_name
         .export fw_next_type, fw_prev_type, fw_apply_type
-        .import bm_spark, bm_restore, bm_refresh, plot_x, plot_y, plot_col
+        .import bm_spark, bm_restore, bm_refresh, plot_x, plot_y, plot_col, horizon
         .import hw_pal, hw_mode, reu_present, reu_banks
         .import frame_count
         .import __BSS_RUN__, __BSS_SIZE__
@@ -275,6 +275,10 @@ start_emitter:
         sta em_ph,x
         lda fw_color
         sta em_col,x
+        lda fw_type
+        tax
+        lda t_grav,x
+        sta grav
         rts
 
 ; Reuse a dead slot, otherwise grow the high-water mark. C=1 if full.
@@ -939,7 +943,8 @@ emit_spark:
         ldy py
         lda em_x,x
         sta (p_px),y
-        lda em_y,x
+        jsr emit_base
+        ldy py
         sta (p_py),y
         lda #0
         sta (p_pxf),y
@@ -948,16 +953,17 @@ emit_spark:
         sta (p_vyf),y
         lda tmp
         sta (p_vx),y
+        ; Rise far enough to clear the skyline. A short hop only reaches the roofs.
         lda fw_speed
-        lsr
         clc
-        adc #2
+        adc #6
         eor #$FF
         clc
         adc #1
         sta (p_vy),y
-        lda #18
+        lda #28
         sta (p_life),y
+        ldx emit_i
         lda em_col,x
         sta (p_col),y
         lda #F_SPARK
@@ -986,15 +992,37 @@ emit_dir:
         ldx emit_i
         lda em_x,x
         sta (p_px),y
-        lda em_y,x
+        jsr emit_base
+        ldy py
         sta (p_py),y
         lda #16
         sta (p_life),y
+        ldx emit_i
         lda em_col,x
         sta (p_col),y
         lda #F_SPARK
         sta (p_fl),y
 @r:     rts
+
+; A = first drawable y above the skyline under this emitter.
+emit_base:
+        ldx emit_i
+        lda em_x,x
+        cmp #160
+        bcc :+
+        lda #159
+:       tax
+        lda horizon,x
+        beq @floor
+        sec
+        sbc #1
+        cmp #STAGE_BOT
+        bcc :+
+        lda #STAGE_BOT-1
+:       cmp #STAGE_TOP
+        bcs @ok
+@floor: lda #STAGE_BOT-1
+@ok:    rts
 
 ; A = signed direction * speed / 32, result in A.
 scale_spd:
@@ -1240,10 +1268,10 @@ burst_palm:
 @arm:   lda tmp
         cmp #7
         bcs @d
-        asl
+        ; Upward fan: angles 28,30,0,2,4,6,8. Angle 0 is straight up.
         asl
         clc
-        adc #2
+        adc #28
         and #31
         sta ang
         lda #4
@@ -1272,7 +1300,7 @@ burst_willow:
 burst_salute:
         lda #10
         sta ncol
-        lda #4
+        lda #10
         sta life0
         lda #1
         sta grav
