@@ -7,7 +7,7 @@
         .include "uf.inc"
         .export fw_init, fw_launch, fw_step, fw_render, fw_active, fw_clock
         .export fw_type, fw_size, fw_speed, fw_color, fw_trail
-        .export fw_count, fw_cap, fw_fps, fw_density, fw_name
+        .export fw_count, fw_cap, fw_fps, fw_density, fw_name, fw_late
         .export fw_next_type, fw_prev_type, fw_apply_type
         .import bm_spark, bm_restore, bm_refresh, plot_x, plot_y, plot_col, horizon
         .import hw_pal, hw_mode, reu_present, reu_banks
@@ -25,6 +25,7 @@ fw_count:   .res 2
 fw_cap:     .res 2
 fw_fps:     .res 1
 fw_density: .res 1
+fw_late:    .res 1
 ram_cap:    .res 2
 reu_cap:    .res 2
 pool:       .res 2
@@ -88,6 +89,7 @@ fw_init:
         sta fw_type
         sta boom
         sta grav
+        sta fw_late
         lda #8
         sta fw_size
         sta fw_density
@@ -608,9 +610,16 @@ fw_step:
         bne :+
         lda #1
         sta elapsed
-:       lda frame_count
+:               lda frame_count
         sta last_fr
-        jsr step_emitters
+        lda #0
+        sta fw_late
+        lda elapsed
+        cmp #2
+        bcc :+
+        lda #1
+        sta fw_late
+:       jsr step_emitters
         lda #0
         sta live
         sta live+1
@@ -645,7 +654,7 @@ fw_step:
         lda page
         sta slot+1
         sta idx+1
-        jsr step_one
+        jsr step_or_hold
         ; burst_now rebinds the slot. Aim the page back only if that happened.
         lda bases_ok
         beq @repage
@@ -694,7 +703,7 @@ fw_step:
         ldy py
         lda (p_life),y
         beq @nx
-        jsr step_one
+        jsr step_or_hold
         ldy py
         lda (p_life),y
         beq @dead
@@ -740,6 +749,27 @@ emit_busy:
         rts
 @y:     lda #1
         rts
+
+; Under load, sparks take turns moving. Rockets still climb every frame
+; so the burst keeps its cue. A held spark still ages and stays drawable.
+step_or_hold:
+        lda elapsed
+        cmp #3
+        bcc step_one
+        ldy py
+        lda (p_fl),y
+        cmp #F_ROCKET
+        beq step_one
+        lda py
+        eor frame_count
+        and #1
+        beq step_one
+        lda (p_life),y
+        beq @r
+        sec
+        sbc #1
+        sta (p_life),y
+@r:     rts
 
 step_one:
         ldy py

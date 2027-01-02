@@ -7,6 +7,7 @@
         .export bm_keep_colors
         .export split_on, plot_x, plot_y, plot_col, horizon
         .import video_text, video_live
+        .import fw_late
 
         .segment "ZEROPAGE"
 bm_addr:   .res 2
@@ -691,7 +692,10 @@ bm_spark:
         lda save_addr+1
         sta bm_addr+1
         jsr spark_line
-        ; Second scanline, same colour slot.
+        ; Second scanline, same colour slot. A late frame keeps the
+        ; single line so the rest of the burst still gets drawn.
+        lda fw_late
+        bne @no
         lda plot_y
         and #7
         cmp #7
@@ -747,7 +751,13 @@ spark_line:
         sta bm_mask
 @onebyte:
         jsr bm_dirty
-        jmp bm_mc_store
+        ; Unrolled store: mask the clean bits and paint both pixels.
+        ldy #0
+        lda (bm_addr),y
+        and bm_mask
+        ora bm_bits
+        sta (bm_addr),y
+        rts
 @split: jsr spark_one
         lda plot_x
         cmp #159
@@ -931,26 +941,22 @@ clear_bits:
 
 ; Clear the dirty bit for the bitmap address in bm_cell.
 clear_one_bit:
-        lda bm_cell
-        sta bit_i
-        lda bm_cell+1
-        sec
-        sbc #$A0
-        sta bit_i+1
-        lsr bit_i+1
-        ror bit_i
-        lsr bit_i+1
-        ror bit_i
-        lsr bit_i+1
-        ror bit_i
-        lda bit_i
+        ldy bm_cell+1
+        ldx bm_cell
+        lda shr3,x
+        clc
+        adc pgbit_lo-$A0,y
+        sta srcp
+        lda pgbit_hi-$A0,y
+        adc #>dirty_bits
+        sta srcp+1
+        lda srcp
         clc
         adc #<dirty_bits
         sta srcp
-        lda bit_i+1
-        adc #>dirty_bits
-        sta srcp+1
-        lda bm_cell
+        bcc :+
+        inc srcp+1
+:       lda bm_cell
         and #7
         tax
         ldy #0
@@ -1039,26 +1045,23 @@ bm_addr_of:
 
 bm_dirty:
         ; Skip bytes already on this frame's dirty list.
-        lda bm_addr
-        sta bit_i
-        lda bm_addr+1
-        sec
-        sbc #$A0
-        sta bit_i+1
-        lsr bit_i+1
-        ror bit_i
-        lsr bit_i+1
-        ror bit_i
-        lsr bit_i+1
-        ror bit_i
-        lda bit_i
+        ; Bit index = page base + (addr & $FF) >> 3, from lookup tables.
+        ldy bm_addr+1
+        ldx bm_addr
+        lda shr3,x
+        clc
+        adc pgbit_lo-$A0,y
+        sta srcp
+        lda pgbit_hi-$A0,y
+        adc #>dirty_bits
+        sta srcp+1
+        lda srcp
         clc
         adc #<dirty_bits
         sta srcp
-        lda bit_i+1
-        adc #>dirty_bits
-        sta srcp+1
-        lda bm_addr
+        bcc :+
+        inc srcp+1
+:       lda bm_addr
         and #7
         tax
         ldy #0
@@ -1294,3 +1297,17 @@ crow_hi: .byte $00,$00,$00,$00,$00,$00,$00,$01,$01,$01,$01,$01,$01,$02,$02,$02
 col8:   .byte 0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120
         .byte 128,136,144,152,160,168,176,184,192,200,208,216,224,232,240,248
         .byte 0,8,16,24,32,40,48,56
+
+; Bitmap byte >> 3, and the dirty-bit page base for $A000-$BFFF.
+shr3:
+        .repeat 256, I
+        .byte I/8
+        .endrepeat
+pgbit_lo:
+        .repeat 32, I
+        .byte <(I*32)
+        .endrepeat
+pgbit_hi:
+        .repeat 32, I
+        .byte >(I*32)
+        .endrepeat
