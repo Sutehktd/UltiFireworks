@@ -465,7 +465,8 @@ draw_city:
 @fc:    lda bm_col
         cmp #40
         bcs @fn
-        ; cell foreground if its top is at or below the horizon of its left pixel
+        ; A cell that touches a building is foreground. Otherwise a spark
+        ; in the sky pixels of that cell would recolour the roof below.
         lda bm_col
         asl
         asl
@@ -476,6 +477,8 @@ draw_city:
         asl
         asl
         asl
+        clc
+        adc #7
         cmp bm_bits
         bcc @fu
         jsr cell_index
@@ -680,6 +683,12 @@ bm_spark:
         sta save_addr
         lda bm_addr+1
         sta save_addr+1
+        jsr cell_blocked
+        bcs @out
+        lda save_addr
+        sta bm_addr
+        lda save_addr+1
+        sta bm_addr+1
         jsr choose_fast
         lda save_addr
         sta bm_addr
@@ -703,6 +712,13 @@ bm_spark:
         cmp horizon,x
         bcs @no
         inc plot_y
+        lda plot_y
+        lsr
+        lsr
+        lsr
+        sta bm_row
+        jsr cell_blocked
+        bcs @back
         ldy plot_y
         lda line_lo,y
         sta bm_addr
@@ -710,8 +726,19 @@ bm_spark:
         sta bm_addr+1
         jsr add_bm_col
         jsr spark_line
-        dec plot_y
+@back:  dec plot_y
 @no:    rts
+
+; C=1 when the cell at bm_row, bm_col overlaps the skyline.
+cell_blocked:
+        jsr cell_index
+        ldy #0
+        lda (bm_cell),y
+        bmi @yes
+        clc
+        rts
+@yes:   sec
+        rts
 
 ; Paint plot_x and, when it is on stage, plot_x+1 on the scanline in bm_addr.
 spark_line:
@@ -1158,8 +1185,15 @@ clean_byte:
 
 bm_choose:
         jsr cell_index
-        jsr note_cell
         ldy #0
+        lda (bm_cell),y
+        bmi @fg
+        jsr note_cell
+        jmp @go
+@fg:    lda #3
+        sta bm_slot
+        rts
+@go:    ldy #0
         lda (bm_cell),y
         sta bm_bits
         ; screen matrix pointer
