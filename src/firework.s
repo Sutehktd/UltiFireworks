@@ -988,10 +988,12 @@ emit_spark:
         sta (p_vyf),y
         lda tmp
         sta (p_vx),y
-        ; Rise far enough to clear the skyline. A short hop only reaches the roofs.
+        ; Rise above the local roof, then fall back. A full shell speed
+        ; throws fountain sparks off the top of the stage.
         lda fw_speed
+        lsr
         clc
-        adc #6
+        adc #3
         eor #$FF
         clc
         adc #1
