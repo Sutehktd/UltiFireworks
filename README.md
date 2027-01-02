@@ -13,7 +13,7 @@ A C64 Ultimate take on Activision's 1985 **The Complete Computer Fireworks Celeb
 - **Requires a C64 Ultimate or Ultimate 64 with turbo enabled.** A stock 1 MHz C64 is not supported. An REU is used when present and is optional.
 - **JiffyDOS compatible**, unlike the original.
 - **Built-in songs first**; `.sid` import is planned for a later release.
-- **Standalone greeting-card programs**: export a show as a self-running PRG anyone can load and run.
+- **Standalone greeting-card programs**: export a show as a self-running PRG. The recipient needs a C64 Ultimate or Ultimate 64 with turbo enabled.
 
 ## Status
 
@@ -44,22 +44,22 @@ Build outputs stay out of git.
 
 ## Run in VICE
 
-Stock path, with a 16 MB REU and a 1351 mouse in port 1 plus a joystick in port 2:
+VICE path, with a 16 MB REU and a 1351 mouse in port 1 plus a joystick in port 2. Use the debug build: the release build measures 1 MHz on VICE and stops on the turbo-required screen.
 
 ```sh
 x64sc -default -reu -reusize 16384 \
   -controlport1device 3 -controlport2device 1 -joydev2 1 -mouse \
-  -autostartprgmode 1 -autostart build/ultifireworks.prg
+  -autostartprgmode 1 -autostart build/debug/ultifireworks.prg
 ```
 
-The release build measures 1 MHz on VICE and stops on the turbo-required screen. Use the debug build for VICE testing. Warp mode can speed up screenshots. Real frame rates have to be checked on a C64 Ultimate or Ultimate 64.
+Warp mode can speed up screenshots. Real frame rates have to be checked on a C64 Ultimate or Ultimate 64.
 
 NTSC:
 
 ```sh
 x64sc -default -model ntsc -reu -reusize 16384 \
   -controlport1device 3 -mouse \
-  -autostartprgmode 1 -autostart build/ultifireworks.prg
+  -autostartprgmode 1 -autostart build/debug/ultifireworks.prg
 ```
 
 Swap the mouse and joystick by exchanging the two `controlport` device numbers.

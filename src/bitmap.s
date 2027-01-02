@@ -62,8 +62,11 @@ bm_enter:
         bne @on
         ; Blank the display while the colour matrix would otherwise show
         ; as characters, then paint the backdrop.
+        ; $D011 bit 7 reads as the current raster high bit, but writes the
+        ; raster-compare high bit. Writing the read value back can move the
+        ; compare past line 255, and the raster IRQ never fires again.
         lda $D011
-        and #$EF
+        and #$6F
         sta $D011
         ; An interrupt during backdrop setup can stop the raster chain.
         ; Live play then stays in text mode and the frame clock freezes.
@@ -73,6 +76,7 @@ bm_enter:
         lda #1
         sta bm_ready
         lda $D011
+        and #$7F
         ora #$10
         sta $D011
 @on:    lda #1
@@ -412,8 +416,7 @@ draw_city:
 @pix:   lda city_y
         cmp #168
         bcs @skip
-        ; Solid buildings are painted as bytes. Per-pixel plotting made
-        ; the skyline take several seconds on a 1 MHz machine.
+        ; Solid buildings are painted as bytes.
         lda city_x
         sta plot_x
         lda city_y
@@ -592,8 +595,8 @@ bm_restore:
 @cells: lda #0
         sta dirty_n
         sta dirty_n+1
-        ; Clear colour slots only on cells plotted this frame. A full
-        ; 1024-cell scan costs about a frame at 1 MHz.
+        ; Clear colour slots only on cells plotted this frame.
+        ; A full 1024-cell scan is unnecessary when only plotted cells changed.
         lda dc_ov
         beq @listed
         ldx #0
@@ -886,7 +889,7 @@ bm_plot_raw:
         sta bm_addr+1
         jsr bm_mc_bits
         jsr bm_mc_store
-        ; Second scanline so a spark stays visible on a 1 MHz frame.
+        ; Second scanline so a spark stays visible.
         ; Do not let that extra line paint into a building.
         lda plot_y
         and #7

@@ -92,7 +92,7 @@ ui_frame:
         beq :+
         jsr fw_render
         ; The menu bar is drawn when live play starts. Redrawing it every
-        ; frame costs more than a 1 MHz frame and tears the top row.
+        ; frame tears the top row.
 :       jsr draw_help
         rts
 
@@ -859,12 +859,13 @@ draw_status:
         sta cur_colr
 .ifdef DEBUG_VICE
         lda hw_debug
-        beq :+
+        beq @turbo
         lda #<s_debug
         ldy #>s_debug
         jmp @m
+@turbo:
 .endif
-:       lda #<s_turbo
+        lda #<s_turbo
         ldy #>s_turbo
 @m:     jsr print_at
         lda #23
@@ -928,8 +929,7 @@ ascii_put:
 draw_help:
         ; Reprint in place and pad with spaces. Clearing the row first
         ; left a blank help line on any frame the raster caught mid-draw.
-        ; Skip the redraw when the line has not changed: at 1 MHz the
-        ; reprint costs most of a frame.
+        ; Skip the redraw when the line has not changed.
         lda typing
         beq :+
         lda #1
@@ -1348,14 +1348,15 @@ draw_hw:
         sta cur_colr
 .ifdef DEBUG_VICE
         lda hw_debug
-        beq :+
+        beq @hwturbo
         lda #<s_debug
         ldy #>s_debug
-        jmp @m
+        jmp @hwm
+@hwturbo:
 .endif
-:       lda #<s_turbo
+        lda #<s_turbo
         ldy #>s_turbo
-@m:     jsr print_at
+@hwm:   jsr print_at
         lda #6
         sta cur_row
         lda #2
@@ -1812,8 +1813,8 @@ s_need6:    .byte "then load UltiFireworks again.", 0
 s_need7:    .byte "Ultimate 64: turn turbo on and", 0
 s_need8:    .byte "choose a speed of at least 8 MHz.", 0
 s_need9:    .byte "An REU is optional.", 0
-s_need10:   .byte "Measured speed:", 0
-s_need11:   .byte "Reset the machine after enabling turbo.", 0
+s_need10:   .byte "Measured speed: ", 0
+s_need11:   .byte "Reset after enabling turbo.", 0
 
 star_r: .byte 2,2,4,5,6,3,7,4,8,6,0
 star_c: .byte 3,18,9,28,14,33,6,22,36,11,0

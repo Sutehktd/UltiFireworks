@@ -1,8 +1,8 @@
 ; firework.s — firework engine.
 ; Rockets, shells, trails, salutes, and ground pieces share one particle
-; pool. The pool is sized from free RAM. Full mode may spill extra
-; particles into the REU. Density falls when a frame runs long, and every
-; firework type stays available.
+; pool. The pool is sized from free RAM for a 64 MHz machine. When an REU
+; is present, extra particles spill into it. Density falls when a frame
+; runs long, and every firework type stays available.
 
         .include "uf.inc"
         .export fw_init, fw_launch, fw_step, fw_render, fw_active, fw_clock
@@ -55,6 +55,7 @@ by:         .res 1
 ncol:       .res 1
 life0:      .res 1
 palm_n:     .res 1
+palm_arm:   .res 1
 grav:       .res 1
 shape:      .res 1
 emit_n:     .res 1
@@ -153,18 +154,27 @@ pool_init:
         sta reu_cap+1
         lda reu_present
         beq @done
-        ; 256 particles per 4 KB page, pages = banks * 16, minus 16 banks
-        ; reserved for later assets. Capacity is banks*4096/16 = banks*256.
-        lda reu_banks
-        sta reu_cap
+        ; Each particle is 16 bytes, so one 64 KB bank holds 4096 slots.
+        ; Slot indexes are 16-bit. 16 or more banks already exceed that,
+        ; and the combined pool is clamped to 65535 below.
         lda reu_banks+1
+        bne @huge
+        lda reu_banks
+        beq @done
+        cmp #16
+        bcs @huge
         sta reu_cap+1
-        ldx #8
-@m:     asl reu_cap
-        rol reu_cap+1
+        lda #0
+        sta reu_cap
+        ldx #4
+@sh:    asl reu_cap+1
         dex
-        bne @m
-        lda fw_cap
+        bne @sh
+        jmp @add
+@huge:  lda #$FF
+        sta reu_cap
+        sta reu_cap+1
+@add:   lda fw_cap
         clc
         adc reu_cap
         sta fw_cap
@@ -496,7 +506,7 @@ is_ground:
 @yes:   clc
         rts
 
-; REU spill record: 16 bytes at (slot-ram_cap)*16 in bank 16+.
+; REU spill record: 16 bytes at (slot-ram_cap)*16, packed from bank 0.
 reu_fetch:
         jsr reu_addr
         lda #<spill
@@ -562,7 +572,7 @@ reu_addr:
         sta $DF04
         lda reu_i+1
         sta $DF05
-        ; bank = 16 + offset/65536. offset high bits: index*16 / 65536 = index/4096
+        ; bank = index/4096. The 16-bit offset keeps index*16 modulo 65536.
         lda slot
         sec
         sbc ram_cap
@@ -573,8 +583,6 @@ reu_addr:
         lsr
         lsr
         lsr
-        clc
-        adc #16
         sta $DF06
         rts
 
@@ -1192,8 +1200,8 @@ burst_now:
 @round: jsr burst_round
         rts
 
-; ncol = base * size / 8 * density / 8. The products need 16 bits:
-; a size-8 peony is 36*8, which does not fit in one byte.
+; ncol = base * size / 8 * density / 8. The products need 16 bits.
+; A burst count is stored in one byte, and the size-12 table stays under 255.
 scaled_count:
         lda #0
         sta tmp
@@ -1331,30 +1339,29 @@ burst_star:
 @d:     rts
 
 burst_palm:
+        ; spawn_dir reuses tmp, so the fan index lives in palm_arm.
+        ; Angles 28,30,0,2,4,6,8. Angle 0 is straight up.
         lda #0
-        sta tmp
-@arm:   lda tmp
-        cmp #7
-        bcs @d
-        ; Upward fan: angles 28,30,0,2,4,6,8. Angle 0 is straight up.
+        sta palm_arm
+@l:     lda ncol
+        beq @d
+        lda palm_arm
+        and #7
         asl
         clc
         adc #28
         and #31
         sta ang
-        lda #4
-        sta palm_n
-@seg:   jsr shell_speed
-        lda palm_n
-        lsr
+        jsr shell_speed
+        lda palm_arm
+        and #3
         clc
         adc spd
         sta spd
         jsr spawn_dir
-        dec palm_n
-        bne @seg
-        inc tmp
-        jmp @arm
+        inc palm_arm
+        dec ncol
+        jmp @l
 @d:     rts
 
 burst_willow:
@@ -1866,7 +1873,9 @@ SH_CRACKLE= 7
 ; blossom, spiral, crackle, salute, roman, fountain, jet, spinner, serpent,
 ; helicopter, rumblebee, heart, parachute
 t_shape: .byte 0,0,4,1,2,3,0,0,0,0,1,7,6,0,0,0,0,0,1,7,5,5
-t_count: .byte 64,80,56,64,56,48,56,52,60,64,56,48,24,8,6,4,6,4,28,28,1,1
+; Base spark counts for a size-8 shell at full density, sized for 64 MHz.
+; Size and late-frame density scale these. The pool itself has no fixed cap.
+t_count: .byte 120,160,112,128,112,96,112,104,120,128,112,96,36,16,12,8,12,8,56,40,1,1
 t_life:  .byte 40,48,56,42,42,50,40,40,42,42,44,32,14,36,34,28,28,30,42,28,48,48
 t_grav:  .byte 1,1,2,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1
 t_color: .byte 7,2,7,3,1,8,4,10,5,14,7,1,1,7,8,15,10,13,7,2,2,1
@@ -1904,8 +1913,8 @@ costab: .byte $E0,$E2,$E5,$E9,$EE,$F4,$FA,0,6,12,18,23,27,30,32,32
 starmod: .byte 4,2,1,2,4,2,1,2,4,2,1,2,4,2,1,2
          .byte 4,2,1,2,4,2,1,2,4,2,1,2,4,2,1,2
 
-heart_x: .byte $FE,$FF,1,2, $FD,3, $FD,3, $FE,2, $FF,1, 0, $80
-heart_y: .byte $FE,$FD,$FD,$FE, $FF,$FF, 0,0, 1,1, 2,2, 3, 0
+heart_x: .byte $FE,$FF,0,1,2, $FD,$FE,2,3, $FC,$FD,3,4, $FD,3, $FE,2, $FF,1, 0, $80
+heart_y: .byte $FE,$FD,$FD,$FD,$FE, $FF,$FF,$FF,$FF, 0,0,0,0, 1,1, 2,2, 3,3, 4, 0
 
 chute_x: .byte $FD,$FE,$FF,0,1,2,3, $FE,2, $FF,1, 0, $80
 chute_y: .byte $FF,$FE,$FE,$FE,$FE,$FE,$FF, 0,0, 1,1, 3, 0

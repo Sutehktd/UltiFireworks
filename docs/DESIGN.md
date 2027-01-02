@@ -96,7 +96,7 @@ The editor and exported greeting cards use the same detection routine.
    - **U64 Turbo Registers:** $D030 reads $FF and $D031 is writable. Request index 15, the highest speed.
    - **Turbo Enable Bit:** $D030 is writable. Enable the speed selected in the Ultimate menu.
    - **No writable registers:** leave the current speed unchanged.
-   - Measure CPU speed again after any change. Use measured speed, rather than the requested register value, to select the mode.
+   - Measure CPU speed again after any change. Use measured speed, rather than the requested register value, to decide whether turbo is enabled.
 4. **REU:** write and read back distinct values in the REU address registers at $DF02–$DF03, then perform a one-byte DMA round trip. Determine size by checking aliasing across the 256 possible 64 KB banks, as UltiNode does. Save and restore tested REU data to preserve existing contents during detection. These registers do not overlap the Ultimate command interface at $DF1B–$DF1F.
 5. **Disk and input:** record the boot device and begin polling both control ports.
 6. **Require turbo:** if measured speed is at least 8 MHz, continue and show the detected speed on the home screen. Settings > Hardware displays the details and **Detect Again**.
@@ -128,8 +128,8 @@ Sutehk's direction is to **allow as much as the hardware can support**. There ar
 ### How dynamic limits are derived
 
 - **Ultimate CPU:** at 64 MHz, a 60 Hz frame provides roughly 1.07 million CPU cycles and a 50 Hz frame about 1.28 million, before VIC contention. If about 700,000 cycles remain for particles and each particle costs roughly 200–350 cycles to restore, update, and draw, the CPU could handle around 2,000–3,500 particles. Main RAM is therefore expected to be the tighter constraint. Older or slower turbo machines reduce particle density automatically.
-- **Ultimate main RAM:** the dynamic pool is 22 KB, plus unused portions of overlays. Music, lookup tables, staging buffers, and event windows share this pool, leaving roughly 12–15 KB for particles and dirty lists. A particle uses about 12 bytes; dirty-address lists for two buffers add about 4 bytes for a single pixel or 8 bytes with a short trail. That gives approximately 600–1,000 particles. Particles stay in main RAM because repeatedly moving them to and from the REU adds transfer overhead; the prototype may allow REU overflow if measurements show it is beneficial.
-- **Ultimate REU:** reserve only the space actually used by built-in assets, overlays, and music, estimated at under 1 MB for the initial library. The remaining space, roughly 15 MB, is shared by events, custom assets, undo history, and caches. At 20 bytes per event, 15 MB holds 786,432 events, so **about 750,000** is a reasonable planning maximum for an event-only show. A decoded scene uses 18,000 bytes, so the same space could instead hold roughly 870 scenes. These figures cannot all be reached simultaneously.
+- **Ultimate main RAM:** the dynamic pool is 22 KB, plus unused portions of overlays. Music, lookup tables, staging buffers, and event windows share this pool, leaving roughly 12–15 KB for particles and dirty lists. The current engine stores 16 bytes per particle in the free RAM between the resident program and the dirty lists, about 580 slots. When an REU is present, further particles spill into it at 4096 slots per 64 KB bank. Slot indexes are 16-bit, so the combined pool stops at 65535 slots. Without an REU the RAM pool is the whole engine.
+- **Ultimate REU:** the current engine spills particles into the REU from bank 0. Later asset caches will share that space. Reserve only the space actually used by built-in assets, overlays, and music, estimated at under 1 MB for the initial library. The remaining space, roughly 15 MB, is shared by events, custom assets, undo history, and caches. At 20 bytes per event, 15 MB holds 786,432 events, so **about 750,000** is a reasonable planning maximum for an event-only show. A decoded scene uses 18,000 bytes, so the same space could instead hold roughly 870 scenes. These figures cannot all be reached simultaneously.
 - **Without an REU:** show data, particles, undo history, and caches share free main RAM. The particle pool is whatever RAM remains between the resident program and the dirty lists.
 - **Saving:** the actual show size is also constrained by free disk or USB/SD space and the space needed for a safe backup save. Check this before saving.
 - **Particle scaling:** measure time used by each rendered frame. Shorten trails and reduce the number of particles emitted by new bursts when frames run late; allow more particles again when there is spare time. If more bursts are requested than can be drawn, preserve every cue's timing and sound and represent crowded bursts with fewer visible particles. Benchmark the particle count on Ultimate hardware. VICE cannot measure the 64 MHz frame rate.
@@ -140,7 +140,7 @@ Sutehk's direction is to **allow as much as the hardware can support**. There ar
 - Before playback, load the first scene and song and preload the next different scene and song. Cache as many upcoming assets as free memory and the REU allow. When a later asset must be read from disk, pause behind a loading message, then resume the music at the same musical position. The editor marks changes that will require disk loading.
 - If the program and show are on separate disks and only one drive is attached, prompt for the needed disk by name. Keep the current show in RAM during disk swaps.
 - Design built-in songs to be compact, with about 3 KB as a planning estimate rather than a fixed limit. Make sure every built-in song can play alongside the show data that fits in the available RAM and REU.
-- The VIC-II still imposes 16 colors, multicolor cell limits, and eight hardware sprites in either mode.
+- The VIC-II still imposes 16 colors, multicolor cell limits, and eight hardware sprites.
 
 ## 4. Interface
 
@@ -365,7 +365,7 @@ Listen previews the selected song.
 - C64 filenames allow 16 characters: use up to 12 for the name plus `.UFW`, and store a longer title inside the file.
 - Show an unsaved-changes indicator. Before New, Open, or Exit, offer Save, Discard, and Cancel.
 - Save into alternating generations, verify the new copy, and retain the previous copy as backup. Do not use Commodore DOS replace-save. After an interrupted save, open the latest valid generation.
-- In full mode, keep recovery snapshots in REU. Offer optional disk autosave in either mode; REU data does not survive power loss.
+- When an REU is present, keep recovery snapshots in the REU. Offer optional disk autosave; REU data does not survive power loss.
 - The main release is a D81 like UltiNode (about 800 KB). A D64 of the program is also built for loading on a 1541 attached to an Ultimate machine.
 
 **Distribution storage budget** (estimates to verify with finished artwork):
@@ -375,7 +375,7 @@ Listen previews the selected song.
 | Program, editor overlays, greeting player, templates | Up to 64 KB | Main disk | Disk 1 |
 | 20 built-in songs, up to 3 KB each | Up to 60 KB | Main disk | Disk 1 |
 | 11 built-in scenes, up to 8 KB each | Up to 88 KB | Main disk | Disk 2 |
-| Optional animation data for 11 scenes, up to 2 KB each, and small picker thumbnails | Up to 28 KB | Main disk | Disk 2; stock mode can skip animation data |
+| Optional animation data for 11 scenes, up to 2 KB each, and small picker thumbnails | Up to 28 KB | Main disk | Disk 2 |
 
 These are distribution estimates for the included library, not limits on user shows. The estimates total about **240 KB**, leaving most of the D81 free. Each D64 holds about 124 KB and 116 KB respectively under these estimates; if the finished assets exceed either disk's capacity, add another D64 rather than removing scenes. Keep user shows on a separate data disk.
 
@@ -481,14 +481,14 @@ Normally run with RAM and I/O mapped (`$01 = $35`) and custom interrupt vectors.
 
 ### Main-RAM map used by the current engine
 
-The current engine uses VIC bank 2 for the live stage. The older reduced-mode layout below is not a supported product mode; it records the RAM map the resident program still uses while overlays are not yet split out.
+The current engine uses VIC bank 2 for the live stage. The resident map below is what the program uses while overlays are not yet split out.
 
 | C64 address | Current resident use |
 |---|---|
-| $0000–$27FF | Same system areas, BASIC stub, and resident engine as full mode |
+| $0000–$27FF | System areas, BASIC stub, and resident engine |
 | $2800–$47FF | 8 KB editor or export overlay, loaded from disk; unused tail joins the dynamic pool |
 | $4800–$7FFF | 14 KB dynamic pool |
-| $8000–$8FFF | Display matrix, UI text screen, font, and sprites, as in full mode |
+| $8000–$8FFF | Display matrix, UI text screen, font, and sprites |
 | $9000–$97FF | 2 KB dynamic pool, preferably foreground mask and other frequently accessed data |
 | $9800–$9FFF | 2 KB lookup tables and disk staging buffer |
 | $A000–$BFFF | 8 KB single display bitmap |
@@ -547,7 +547,7 @@ When storing paged data, split transfers at page boundaries as needed. The REU's
 
 ### Show file format
 
-Both modes read and write the same format. Save one SEQ file per show, or a multipart set when the show does not fit on one disk. Use little-endian values and versioned chunks.
+Save one SEQ file per show, or a multipart set when the show does not fit on one disk. Use little-endian values and versioned chunks.
 
 | Header bytes | Contents |
 |---|---|
@@ -565,7 +565,7 @@ Each chunk contains a four-byte tag, 32-bit payload length, 16-bit flags indicat
 
 | Chunk | Contents |
 |---|---|
-| META | Title, author, recipient, sender, random seed, show length, loop setting, and 32-bit data counts and memory requirements. This chunk comes first so either mode can check available memory before loading the whole show |
+| META | Title, author, recipient, sender, random seed, show length, loop setting, and 32-bit data counts and memory requirements. This chunk comes first so the player can check available memory before loading the whole show |
 | SCNS | Scene references or embedded pictures, sky variants, foreground masks |
 | FIRE | Firework definitions |
 | EVNT | Events sorted by launch/scheduling time |
@@ -616,8 +616,8 @@ Acceptance checks:
 - Repeat input tests with the devices in reversed ports, use both together, and disconnect or swap devices while the program is running.
 - Load and save with JiffyDOS and stock KERNAL, on PAL and NTSC, including recovery from an interrupted save.
 - Run a long finale without losing synchronization or crashing. Test dynamic particle scaling, memory exhaustion, compaction, and multipart saves. Measure frame rate on Ultimate hardware.
-- Open and preview all 11 built-in scenes in both modes, and verify the D81 and D64 storage budgets.
-- Open, edit, and resave shows in both directions between modes. Verify that original settings survive and that oversized shows produce only an explicitly approved compatible copy.
+- Open and preview all 11 built-in scenes, and verify the D81 and D64 storage budgets.
+- Open, edit, and resave shows. Verify that original settings survive and that oversized shows report how much memory is needed.
 - Export and run greeting cards, including multi-file cards, on an Ultimate machine without UltiFireworks. The card refuses a machine without turbo.
 - Test in VICE with the debug-only turbo override, including PAL, NTSC, with an REU, and without an REU. Then check real frame rates on the C64 Ultimate.
 

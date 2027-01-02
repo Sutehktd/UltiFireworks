@@ -101,6 +101,7 @@ hw_measure:
         sta elapsed+1
 
         lda blanked
+        and #$7F                ; do not turn the raster read bit into a compare bit
         sta $D011
         rts
 
