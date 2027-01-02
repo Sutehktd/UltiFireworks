@@ -36,7 +36,15 @@ live:       .res 2
 last_fr:    .res 1
 elapsed:    .res 1
 late:       .res 1
-step_n:     .res 1          ; particle slots to update this frame
+step_n:     .res 2          ; particle slots to update this frame
+page:       .res 1
+page_end:   .res 1
+cur_page:   .res 1
+hold_y:     .res 1
+angkeep:    .res 1
+prod_lo:    .res 1
+prod_hi:    .res 1
+frac:       .res 1
 tmp:        .res 1
 tmp2:       .res 1
 ang:        .res 1
@@ -344,36 +352,40 @@ release:
         sta free_ov
         rts
 
-; C=1 when every live slot is in RAM and the index fits in Y.
-; Slots past 255 use the 16-bit path, including REU spill slots.
+; C=1 when every allocated slot is still in RAM. The index may be past
+; 255: those slots are reached by paging the field pointers, not by bind.
 ram_fast:
         lda fw_count+1
+        cmp ram_cap+1
+        bcc @yes
         bne @no
         lda fw_count
-        beq @yes
         cmp ram_cap
         bcc @yes
         beq @yes                ; slots 0..count-1 are still in RAM
-        bcs @no
-@yes:   sec
-        rts
 @no:    clc
         rts
+@yes:   sec
+        rts
 
-; Slots below 256 stay in RAM and are addressed with Y. Higher slots, and
-; any REU spill slot, rebuild the field pointers.
+; RAM slots, including those past 255, use (pointer),y after the field
+; pointers are aimed at the slot's 256-slot page. REU spill slots bind.
 use_slot:
         lda slot+1
+        cmp ram_cap+1
+        bcc @ram
         bne @slow
-        lda ram_cap+1
-        bne @fast               ; pool reaches past slot 255
         lda slot
         cmp ram_cap
         bcs @slow
-@fast:  lda bases_ok
-        bne :+
-        jsr set_bases
-:       lda slot
+@ram:   lda bases_ok
+        beq @page
+        lda slot+1
+        cmp cur_page
+        beq @py
+@page:  lda slot+1
+        jsr set_page
+@py:    lda slot
         sta py
         rts
 @slow:  lda #0
@@ -382,9 +394,17 @@ use_slot:
         jmp bind
 
 set_bases:
+        lda #0
+        jmp set_page
+
+; A = page. Field pointers then address pool + page*256, stride ram_cap.
+set_page:
+        sta cur_page
         lda pool
         sta p_px
         lda pool+1
+        clc
+        adc cur_page
         sta p_px+1
         ldx #0
 @f:     lda p_px,x
@@ -400,6 +420,32 @@ set_bases:
         bne @f
         lda #1
         sta bases_ok
+        rts
+
+; page_end = slots to scan on this page. 0 means a full page of 256.
+; Uses step_n as the exclusive end index.
+page_limit:
+        lda page
+        cmp step_n+1
+        bcc @full
+        lda step_n
+        sta page_end
+        rts
+@full:  lda #0
+        sta page_end
+        rts
+
+; C=0 when this page has no slots inside step_n.
+page_needed:
+        lda page
+        cmp step_n+1
+        bcc @yes
+        bne @no
+        lda step_n
+        beq @no
+@yes:   sec
+        rts
+@no:    clc
         rts
 
 ; Point the field pointers at slot. RAM slots only; REU slots use spill.
@@ -474,7 +520,7 @@ reu_fetch:
         sta p_px+3,x
         inx
         inx
-        cpx #22
+        cpx #24                 ; include the aim field
         bne @f
         rts
 
@@ -567,29 +613,40 @@ fw_step:
         sta idx
         sta idx+1
         jsr ram_fast
-        bcc @lp
-        jsr set_bases
-        ; Update only the slots that existed at the start of the frame.
+        bcs :+
+        jmp @lp
+:       ; Update only the slots that existed at the start of the frame.
         ; A burst may allocate more, and those sparks move on the next frame.
         lda fw_count
         sta step_n
-        ldy #0
-@flp:   cpy step_n
-        bcc @flive
+        lda fw_count+1
+        sta step_n+1
+        lda #0
+        sta page
+@fpage: jsr page_needed
+        bcs :+
         jmp @fin
-@flive: lda (p_life),y
+:       jsr page_limit
+        lda page
+        jsr set_page
+        ldy #0
+@flp:   lda (p_life),y
         bne @fstep
         ; Dead slots keep Y. Reloading idx here would repeat a hole forever.
         jmp @fnext
 @fstep: sty py
         sty slot
         sty idx
-        lda #0
+        sty hold_y
+        lda page
         sta slot+1
         sta idx+1
         jsr step_one
-        ; burst_now rebinds the slot, so read life from the saved index.
-        ldy idx
+        ; burst_now rebinds the slot, so aim the page back and read the
+        ; saved index.
+        lda page
+        jsr set_page
+        ldy hold_y
         lda (p_life),y
         beq @fdead
         inc live
@@ -597,12 +654,22 @@ fw_step:
         inc live+1
         jmp @fnext
 @fdead: sty slot
-        lda #0
+        lda page
         sta slot+1
         jsr release
-        ldy idx
+        lda page
+        jsr set_page
+        ldy hold_y
 @fnext: iny
-        jmp @flp
+        lda page_end
+        beq @fwrap
+        cpy page_end
+        bne @flp
+        jmp @fmore
+@fwrap: cpy #0
+        bne @flp
+@fmore: inc page
+        jmp @fpage
 @lp:    lda idx+1
         cmp fw_count+1
         bcc @one
@@ -692,6 +759,16 @@ step_one:
         clc
         adc grav
         sta (p_vy),y
+        ; Sparks that leave the stage die now, so their slots come back
+        ; before the next burst instead of coasting off the bitmap.
+        lda (p_py),y
+        cmp #STAGE_TOP
+        bcc @gone
+        cmp #STAGE_BOT
+        bcs @gone
+        lda (p_px),y
+        cmp #160
+        bcs @gone
         jsr maybe_trail
         ldy py
         lda (p_life),y
@@ -700,6 +777,9 @@ step_one:
         sbc #1
         sta (p_life),y
 :       rts
+@gone:  lda #0
+        sta (p_life),y
+        rts
 
 move_one:
         ldy py
@@ -1355,7 +1435,7 @@ spawn_dir:
         jsr scale_dir
         ldy py
         sta (p_vx),y
-        lda #0
+        lda tmp
         sta (p_vxf),y
         ldx ang
         lda costab,x
@@ -1364,7 +1444,7 @@ spawn_dir:
         jsr scale_dir
         ldy py
         sta (p_vy),y
-        lda #0
+        lda tmp
         sta (p_vyf),y
         sta (p_pxf),y
         sta (p_pyf),y
@@ -1380,44 +1460,66 @@ spawn_dir:
         sta (p_fl),y
 @r:     rts
 
-; tmp2 = signed dir, A = speed. returns signed (dir*speed)/32
+; tmp2 = signed dir, A = speed. Returns the signed integer part of
+; (dir*speed)/32 in A, and the 8-bit fraction in tmp.
 scale_dir:
         sta spd
         lda tmp2
-        jsr scale_spd_a
-        rts
-scale_spd_a:
-        ; reuse scale_spd which uses fw_speed. Temporarily...
-        ; scale_spd uses fw_speed, not spd. Do local multiply.
-        sta tmp2
-        lda #0
-        sta tmp
-        lda tmp2
+        sta angkeep
         bpl :+
         eor #$FF
         clc
         adc #1
-:       sta tmp
+:       sta tmp2
         lda #0
+        sta prod_lo
+        sta prod_hi
         ldx spd
-        beq @z
-@m:     clc
-        adc tmp
+        beq @split
+@m:     lda prod_lo
+        clc
+        adc tmp2
+        sta prod_lo
+        lda prod_hi
+        adc #0
+        sta prod_hi
         dex
         bne @m
-@z:     lsr
-        lsr
-        lsr
-        lsr
-        lsr
+@split: ; integer = product / 32, fraction = remainder * 8
+        lda prod_lo
+        and #31
+        asl
+        asl
+        asl
+        sta frac
+        lda prod_lo
         sta tmp
-        lda tmp2
-        bpl :+
+        lda prod_hi
+        sta tmp2
+        ldx #5
+@sh:    lsr tmp2
+        ror tmp
+        dex
+        bne @sh
+        lda angkeep
+        bpl @pos
+        ; Negate the 16-bit fixed value so a leftward spark keeps its fraction.
         lda #0
         sec
+        sbc frac
+        sta tmp2
+        lda #0
         sbc tmp
+        pha
+        lda tmp2
+        sta tmp
+        pla
         rts
-:       lda tmp
+@pos:   lda tmp
+        pha
+        lda frac
+        sta tmp
+        pla
         rts
 
 fw_render:
@@ -1429,13 +1531,23 @@ fw_render:
         sta idx
         sta idx+1
         jsr ram_fast
-        bcc @lp
-        jsr set_bases
-        ldy #0
-@flp:   cpy fw_count
-        bcc @flive
+        bcs :+
+        jmp @lp
+:       lda fw_count
+        sta step_n
+        lda fw_count+1
+        sta step_n+1
+        lda #0
+        sta page
+@fpage: jsr page_needed
+        bcs :+
         jmp @d
-@flive: lda (p_life),y
+:
+        jsr page_limit
+        lda page
+        jsr set_page
+        ldy #0
+@flp:   lda (p_life),y
         beq @fnx
         lda (p_px),y
         sta plot_x
@@ -1449,11 +1561,21 @@ fw_render:
         jmp @fdraw
 @fcol:  lda (p_col),y
         sta plot_col
-@fdraw: sty idx
+@fdraw: sty hold_y
         jsr bm_spark
-        ldy idx
+        lda page
+        jsr set_page
+        ldy hold_y
 @fnx:   iny
-        jmp @flp
+        lda page_end
+        beq @fwrap
+        cpy page_end
+        bne @flp
+        jmp @fmore
+@fwrap: cpy #0
+        bne @flp
+@fmore: inc page
+        jmp @fpage
 @lp:    lda idx+1
         cmp fw_count+1
         bcc @one
