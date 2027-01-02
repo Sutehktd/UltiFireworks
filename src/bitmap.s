@@ -65,7 +65,11 @@ bm_enter:
         lda $D011
         and #$EF
         sta $D011
+        ; An interrupt during backdrop setup can stop the raster chain.
+        ; Live play then stays in text mode and the frame clock freezes.
+        sei
         jsr bm_backdrop
+        cli
         lda #1
         sta bm_ready
         lda $D011
@@ -465,8 +469,7 @@ draw_city:
 @fc:    lda bm_col
         cmp #40
         bcs @fn
-        ; A cell that touches a building is foreground. Otherwise a spark
-        ; in the sky pixels of that cell would recolour the roof below.
+        ; cell foreground if its top is at or below the horizon of its left pixel
         lda bm_col
         asl
         asl
@@ -477,8 +480,6 @@ draw_city:
         asl
         asl
         asl
-        clc
-        adc #7
         cmp bm_bits
         bcc @fu
         jsr cell_index
@@ -730,14 +731,27 @@ bm_spark:
 @no:    rts
 
 ; C=1 when the cell at bm_row, bm_col overlaps the skyline.
+; The bottom scanline is tested, so a roof that starts halfway through a
+; cell still blocks the spark. The backdrop flag alone only marks cells
+; whose top is already inside the building.
 cell_blocked:
-        jsr cell_index
-        ldy #0
-        lda (bm_cell),y
-        bmi @yes
+        lda bm_col
+        asl
+        asl
+        tax
+        lda horizon,x
+        sta bm_bits
+        lda bm_row
+        asl
+        asl
+        asl
         clc
+        adc #7
+        cmp bm_bits
+        bcc @no
+        sec
         rts
-@yes:   sec
+@no:    clc
         rts
 
 ; Paint plot_x and, when it is on stage, plot_x+1 on the scanline in bm_addr.
