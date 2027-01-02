@@ -3,12 +3,12 @@
 ; open a dialog that says so. Text is typed on the keyboard only.
 
         .include "uf.inc"
-        .export ui_init, ui_frame, ui_want_exit, menu_nav
+        .export ui_init, ui_frame, ui_want_exit, menu_nav, ui_refuse
         .import cls, print_at, put_sc, hline, fill_rect
         .import cur_row, cur_col, cur_colr, ascii_sc
         .import ptr_x, ptr_y, click_edge, rclick_edge, key_code, typing
         .import port_dev, input_key
-        .import hw_pal, hw_mhz, hw_mode, hw_reu_kb, hw_msg, hw_turbo_kind, hw_uci
+        .import hw_pal, hw_mhz, hw_turbo_ok, hw_debug, hw_reu_kb, hw_turbo_kind, hw_uci
         .import hw_detect
         .import fw_launch, fw_step, fw_render, fw_active, fw_init, fw_clock
         .import fw_type, fw_size, fw_speed, fw_trail, fw_count, fw_fps
@@ -56,7 +56,7 @@ ui_init:
         sta dlg_on
         sta typing
         sta text_len
-        lda hw_msg
+        lda #0
         sta msg_on
         lda #SCR_HOME
         sta screen_id
@@ -365,7 +365,7 @@ handle_click:
 click_hw:
         lda cell_r
         cmp #15
-        bne :+
+        bne @r
         lda cell_c
         cmp #2
         bcc @r
@@ -373,19 +373,6 @@ click_hw:
         bcs @r
         jsr hw_detect
         jmp draw_hw
-:       lda cell_r
-        cmp #17
-        bne @r
-        lda cell_c
-        cmp #2
-        bcc @r
-        cmp #24
-        bcs @r
-        lda #<s_stock
-        sta stub_title
-        lda #>s_stock
-        sta stub_title+1
-        jmp show_stub
 @r:     rts
 
 click_bar:
@@ -870,13 +857,15 @@ draw_status:
         sta cur_col
         lda #1
         sta cur_colr
-        lda hw_mode
+.ifdef DEBUG_VICE
+        lda hw_debug
         beq :+
-        lda #<s_full
-        ldy #>s_full
+        lda #<s_debug
+        ldy #>s_debug
         jmp @m
-:       lda #<s_red
-        ldy #>s_red
+.endif
+:       lda #<s_turbo
+        ldy #>s_turbo
 @m:     jsr print_at
         lda #23
         sta cur_row
@@ -1357,13 +1346,15 @@ draw_hw:
         sta cur_col
         lda #1
         sta cur_colr
-        lda hw_mode
+.ifdef DEBUG_VICE
+        lda hw_debug
         beq :+
-        lda #<s_full
-        ldy #>s_full
+        lda #<s_debug
+        ldy #>s_debug
         jmp @m
-:       lda #<s_red
-        ldy #>s_red
+.endif
+:       lda #<s_turbo
+        ldy #>s_turbo
 @m:     jsr print_at
         lda #6
         sta cur_row
@@ -1433,14 +1424,7 @@ draw_hw:
         lda #<s_detect
         ldy #>s_detect
         jsr print_at
-        lda #17
-        sta cur_row
-        lda #2
-        sta cur_col
-        lda #<s_preview
-        ldy #>s_preview
-        jsr print_at
-        lda #20
+        lda #18
         sta cur_row
         lda #2
         sta cur_col
@@ -1643,48 +1627,84 @@ draw_stub:
         rts
 
 draw_msg:
+        rts
+
+; Shown by the release build when measured speed is below 8 MHz.
+; The program does not continue into the editor or live play.
+ui_refuse:
+        jsr cls
+        lda #2
+        sta cur_row
+        lda #7
+        sta cur_col
+        lda #7
+        sta cur_colr
+        lda #<s_need1
+        ldy #>s_need1
+        jsr print_at
+        lda #5
+        jsr refuse_line
+        lda #<s_need2
+        ldy #>s_need2
+        jsr print_at
+        lda #6
+        jsr refuse_line
+        lda #<s_need3
+        ldy #>s_need3
+        jsr print_at
         lda #8
+        jsr refuse_line
+        lda #<s_need4
+        ldy #>s_need4
+        jsr print_at
+        lda #9
+        jsr refuse_line
+        lda #<s_need5
+        ldy #>s_need5
+        jsr print_at
+        lda #10
+        jsr refuse_line
+        lda #<s_need6
+        ldy #>s_need6
+        jsr print_at
+        lda #12
+        jsr refuse_line
+        lda #<s_need7
+        ldy #>s_need7
+        jsr print_at
+        lda #13
+        jsr refuse_line
+        lda #<s_need8
+        ldy #>s_need8
+        jsr print_at
+        lda #15
+        jsr refuse_line
+        lda #<s_need9
+        ldy #>s_need9
+        jsr print_at
+        lda #17
+        jsr refuse_line
+        lda #<s_need10
+        ldy #>s_need10
+        jsr print_at
+        lda hw_mhz
+        jsr print_dec
+        lda #<s_mhz
+        ldy #>s_mhz
+        jsr print_at
+        lda #19
+        jsr refuse_line
+        lda #<s_need11
+        ldy #>s_need11
+        jsr print_at
+        rts
+
+refuse_line:
         sta cur_row
         lda #3
         sta cur_col
         lda #1
         sta cur_colr
-        lda #$A0
-        ldx #34
-        ldy #8
-        jsr fill_rect
-        lda #9
-        sta cur_row
-        lda #5
-        sta cur_col
-        lda #7
-        sta cur_colr
-        lda hw_mhz
-        cmp #8
-        bcs @needreu
-        lda #<s_needturbo
-        ldy #>s_needturbo
-        jmp @m1
-@needreu:
-        lda #<s_needreu
-        ldy #>s_needreu
-@m1:    jsr print_at
-        lda #11
-        sta cur_row
-        lda #5
-        sta cur_col
-        lda #1
-        sta cur_colr
-        lda #<s_msg2
-        ldy #>s_msg2
-        jsr print_at
-        lda #13
-        sta cur_row
-        lda #5
-        sta cur_col
-        lda #<s_ok
-        ldy #>s_ok
-        jsr print_at
         rts
 
         .bss
@@ -1707,7 +1727,7 @@ ACT_GALLERY = 8
 ; does not have to land on a letter.
 bar_col: .byte 0, 6, 12, 17, 25, 31, 37
 bar_end: .byte 6, 12, 17, 25, 31, 37, 40
-menu_n:  .byte 10, 8, 8, 5, 7, 6, 4
+menu_n:  .byte 10, 8, 8, 5, 6, 6, 4
 
 ; File Edit Add Design View Play Help — actions in menu order
 actions:
@@ -1720,7 +1740,7 @@ actions:
         ; Design
         .byte ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB
         ; View
-        .byte ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_HW
+        .byte ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_STUB, ACT_HW
         ; Play: From Start, From Here, Loop, Live, Record, Test Burst
         .byte ACT_STUB, ACT_STUB, ACT_STUB, ACT_LIVE, ACT_STUB, ACT_BURST
         ; Help
@@ -1734,8 +1754,10 @@ s_btmpl:  .byte "[ Templates ]", 0
 s_blive:  .byte "[ Live Play ]", 0
 s_brec:   .byte "[ Recent ]", 0
 s_bset:   .byte "[ Settings ]", 0
-s_full:   .byte "FULL MODE", 0
-s_red:    .byte "REDUCED MODE", 0
+s_turbo:  .byte "TURBO", 0
+.ifdef DEBUG_VICE
+s_debug:  .byte "DEBUG VICE", 0
+.endif
 s_mhz:    .byte " MHZ ", 0
 s_pal:    .byte "PAL", 0
 s_ntsc:   .byte "NTSC", 0
@@ -1780,12 +1802,18 @@ s_new:      .byte "New Show", 0
 s_open:     .byte "Open Show", 0
 s_tmpl:     .byte "Templates", 0
 s_recent:   .byte "Recent Shows", 0
-s_needturbo:.byte "REU found. Enable Ultimate turbo.", 0
-s_needreu:  .byte "Turbo found. Full mode needs REU.", 0
-s_msg2:     .byte "The show still runs. Click OK.", 0
 s_detect:   .byte "[ Detect Again ]", 0
-s_preview:  .byte "[ Preview Stock Mode ]", 0
-s_stock:    .byte "Preview Stock Mode", 0
+s_need1:    .byte "ULTIFIREWORKS NEEDS TURBO", 0
+s_need2:    .byte "This program needs a C64 Ultimate", 0
+s_need3:    .byte "or Ultimate 64 with turbo on.", 0
+s_need4:    .byte "C64 Ultimate: open the Ultimate", 0
+s_need5:    .byte "menu, set CPU speed above 1 MHz,", 0
+s_need6:    .byte "then load UltiFireworks again.", 0
+s_need7:    .byte "Ultimate 64: turn turbo on and", 0
+s_need8:    .byte "choose a speed of at least 8 MHz.", 0
+s_need9:    .byte "An REU is optional.", 0
+s_need10:   .byte "Measured speed:", 0
+s_need11:   .byte "Reset the machine after enabling turbo.", 0
 
 star_r: .byte 2,2,4,5,6,3,7,4,8,6,0
 star_c: .byte 3,18,9,28,14,33,6,22,36,11,0
@@ -1797,7 +1825,7 @@ labels:
         .word l_undo, l_redo, l_cut, l_copy, l_paste, l_dup, l_edel, l_range
         .word l_fw, l_banner, l_music, l_stopm, l_scene, l_marker, l_volley, l_finale
         .word l_tl, l_dfw, l_dsc, l_dbn, l_dmu
-        .word l_vtl, l_vel, l_zin, l_zout, l_snap, l_stock, l_vset
+        .word l_vtl, l_vel, l_zin, l_zout, l_snap, l_vset
         .word l_pstart, l_phere, l_ploop, l_plive, l_prec, l_burst
         .word l_explain, l_ctrls, l_tour, l_about
 
@@ -1837,7 +1865,6 @@ l_vel:     .byte "Event List",0
 l_zin:     .byte "Zoom In",0
 l_zout:    .byte "Zoom Out",0
 l_snap:    .byte "Snap",0
-l_stock:   .byte "Check Stock Compatibility",0
 l_vset:    .byte "Settings",0
 l_pstart:  .byte "From Start",0
 l_phere:   .byte "From Here",0

@@ -28,7 +28,8 @@ SPRDATA  = $0340
 SPRPTR   = $07F8
 
 ; Live-play VIC bank 2 layout. Particle storage is allocated at runtime
-; from the RAM between the end of BSS and $7C00, plus REU pages in full mode.
+; from the RAM between the end of BSS and $7C00, plus REU pages when an
+; REU is present.
 BITMAP   = $A000
 BSCREEN  = $8000
 BBACK    = $C000
@@ -44,10 +45,6 @@ FW_TYPES  = 22
 DEV_NONE = 0
 DEV_MOUSE= 1
 DEV_JOY  = 2
-
-; Run mode
-MODE_REDUCED = 0
-MODE_FULL    = 1
 
 ; UI screens
 SCR_HOME = 0

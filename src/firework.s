@@ -10,7 +10,7 @@
         .export fw_count, fw_cap, fw_fps, fw_density, fw_name, fw_late
         .export fw_next_type, fw_prev_type, fw_apply_type
         .import bm_spark, bm_restore, bm_refresh, plot_x, plot_y, plot_col, horizon
-        .import hw_pal, hw_mode, reu_present, reu_banks
+        .import hw_pal, reu_present, reu_banks
         .import frame_count
         .import __BSS_RUN__, __BSS_SIZE__
 
@@ -146,12 +146,11 @@ pool_init:
         sta fw_cap
         lda ram_cap+1
         sta fw_cap+1
-        ; Full mode: REU holds more particles past the RAM pool.
+        ; REU holds more particles past the RAM pool when one is present.
+        ; No REU is required: the RAM pool is the whole engine in that case.
         lda #0
         sta reu_cap
         sta reu_cap+1
-        lda hw_mode
-        beq @done
         lda reu_present
         beq @done
         ; 256 particles per 4 KB page, pages = banks * 16, minus 16 banks
@@ -793,11 +792,23 @@ step_one:
 @trail: jsr maybe_trail
         rts
 @spark: jsr move_one
+        ; Gravity is a fraction of a pixel per frame. Adding it to the
+        ; integer velocity threw a slow shell off the stage in a few frames.
         ldy py
-        lda (p_vy),y
+        lda grav
+        beq @nograv
+        asl
+        asl
+        asl
+        asl
+        asl
         clc
-        adc grav
+        adc (p_vyf),y
+        sta (p_vyf),y
+        lda (p_vy),y
+        adc #0
         sta (p_vy),y
+@nograv:
         ; Sparks that leave the stage die now, so their slots come back
         ; before the next burst instead of coasting off the bitmap.
         lda (p_py),y
@@ -992,8 +1003,9 @@ emit_spark:
         ; throws fountain sparks off the top of the stage.
         lda fw_speed
         lsr
+        lsr
         clc
-        adc #3
+        adc #2
         eor #$FF
         clc
         adc #1
@@ -1242,6 +1254,18 @@ scaled_count:
         sta ncol
 :       rts
 
+; Shell speed in pixels per frame. The toolbar value is 1..12. Quarter
+; it, with a floor of 1, so a burst opens across its lifetime instead of
+; leaving the stage in a few frames.
+shell_speed:
+        lda fw_speed
+        lsr
+        lsr
+        bne :+
+        lda #1
+:       sta spd
+        rts
+
 burst_round:
         lda #0
         sta ang
@@ -1250,10 +1274,11 @@ burst_round:
         jsr rand
         and #31
         sta ang
+        jsr shell_speed
         jsr rand
-        and #3
+        and #1
         clc
-        adc fw_speed
+        adc spd
         sta spd
         jsr spawn_dir
         dec ncol
@@ -1268,9 +1293,10 @@ burst_ring:
         lda ang
         and #31
         sta ang
-        lda fw_speed
+        jsr shell_speed
+        lda spd
         clc
-        adc #2
+        adc #1
         sta spd
         jsr spawn_dir
         lda ang
@@ -1289,10 +1315,15 @@ burst_star:
         lda ang
         and #31
         tax
+        sta tmp
+        jsr shell_speed
         lda starmod,x
+        lsr
         clc
-        adc fw_speed
+        adc spd
         sta spd
+        lda tmp
+        tax
         jsr spawn_dir
         inc ang
         dec ncol
@@ -1313,9 +1344,11 @@ burst_palm:
         sta ang
         lda #4
         sta palm_n
-@seg:   lda fw_speed
+@seg:   jsr shell_speed
+        lda palm_n
+        lsr
         clc
-        adc palm_n
+        adc spd
         sta spd
         jsr spawn_dir
         dec palm_n
@@ -1353,9 +1386,10 @@ burst_butterfly:
         lda ang
         and #31
         sta ang
-        lda fw_speed
+        jsr shell_speed
+        lda spd
         clc
-        adc #2
+        adc #1
         sta spd
         jsr spawn_dir
         ldy py
@@ -1382,7 +1416,8 @@ burst_oval:
         jsr rand
         and #31
         sta ang
-        lda fw_speed
+        jsr shell_speed
+        lda spd
         clc
         adc #1
         sta spd
@@ -1831,8 +1866,8 @@ SH_CRACKLE= 7
 ; blossom, spiral, crackle, salute, roman, fountain, jet, spinner, serpent,
 ; helicopter, rumblebee, heart, parachute
 t_shape: .byte 0,0,4,1,2,3,0,0,0,0,1,7,6,0,0,0,0,0,1,7,5,5
-t_count: .byte 36,44,32,32,32,28,32,28,32,36,32,24,16,8,6,4,6,4,16,18,1,1
-t_life:  .byte 32,40,48,34,34,42,32,32,34,34,36,26,12,36,34,28,28,30,34,24,48,48
+t_count: .byte 64,80,56,64,56,48,56,52,60,64,56,48,24,8,6,4,6,4,28,28,1,1
+t_life:  .byte 40,48,56,42,42,50,40,40,42,42,44,32,14,36,34,28,28,30,42,28,48,48
 t_grav:  .byte 1,1,2,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1
 t_color: .byte 7,2,7,3,1,8,4,10,5,14,7,1,1,7,8,15,10,13,7,2,2,1
 
