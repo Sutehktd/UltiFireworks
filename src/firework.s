@@ -808,8 +808,13 @@ step_one:
         lda (p_px),y
         cmp #160
         bcs @gone
+        ; Trails fade in place. Letting them shed more trails fills the
+        ; pool during the climb and starves the burst.
+        lda (p_fl),y
+        cmp #F_TRAIL
+        beq @age
         jsr maybe_trail
-        ldy py
+@age:   ldy py
         lda (p_life),y
         beq :+
         sec
