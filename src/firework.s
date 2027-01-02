@@ -642,11 +642,16 @@ fw_step:
         sta slot+1
         sta idx+1
         jsr step_one
-        ; burst_now rebinds the slot, so aim the page back and read the
-        ; saved index.
+        ; burst_now rebinds the slot. Aim the page back only if that happened.
+        lda bases_ok
+        beq @repage
+        lda cur_page
+        cmp page
+        beq @paged
+@repage:
         lda page
         jsr set_page
-        ldy hold_y
+@paged: ldy hold_y
         lda (p_life),y
         beq @fdead
         inc live
@@ -805,6 +810,10 @@ maybe_trail:
         lda fw_density
         cmp #3
         bcc @r
+        ; A late frame drops new trail sparks so the burst itself stays visible.
+        lda elapsed
+        cmp #2
+        bcs @r
         jsr rand
         and #3
         bne @r
@@ -1563,8 +1572,6 @@ fw_render:
         sta plot_col
 @fdraw: sty hold_y
         jsr bm_spark
-        lda page
-        jsr set_page
         ldy hold_y
 @fnx:   iny
         lda page_end
