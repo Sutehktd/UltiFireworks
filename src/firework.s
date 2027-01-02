@@ -1472,6 +1472,14 @@ spawn_symbol:
         bcs @r
         jsr use_slot
         ldy py
+        ; Symbol offsets are a few pixels. Double them so a heart or
+        ; parachute reads at multicolor size.
+        lda tmp
+        asl
+        sta tmp
+        lda tmp2
+        asl
+        sta tmp2
         lda bx
         clc
         adc tmp

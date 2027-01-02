@@ -670,14 +670,8 @@ bm_spark:
         lsr
         lsr
         sta bm_col
-        tax
-        lda bm_addr
-        clc
-        adc col8,x
-        sta bm_addr
-        bcc :+
-        inc bm_addr+1
-:               lda plot_y
+        jsr add_bm_col
+        lda plot_y
         lsr
         lsr
         lsr
@@ -714,15 +708,8 @@ bm_spark:
         sta bm_addr
         lda line_hi,y
         sta bm_addr+1
-        lda bm_col
-        tax
-        lda bm_addr
-        clc
-        adc col8,x
-        sta bm_addr
-        bcc :+
-        inc bm_addr+1
-:       jsr spark_line
+        jsr add_bm_col
+        jsr spark_line
         dec plot_y
 @no:    rts
 
@@ -840,14 +827,8 @@ bm_plot_raw:
         lsr
         lsr
         sta bm_col
-        tax
-        lda bm_addr
-        clc
-        adc col8,x
-        sta bm_addr
-        bcc :+
-        inc bm_addr+1
-:       jsr bm_dirty
+        jsr add_bm_col
+        jsr bm_dirty
         lda bm_addr
         sta save_addr
         lda bm_addr+1
@@ -998,6 +979,23 @@ bm_mc_store:
         ora bm_bits
         sta (bm_addr),y
         rts
+
+; Add the character-column offset. Columns 32-39 sit one page above the
+; line base, and col8 wraps there, so the high byte has to be raised.
+add_bm_col:
+        ldx bm_col
+        lda bm_addr
+        clc
+        adc col8,x
+        sta bm_addr
+        lda bm_addr+1
+        adc #0
+        sta bm_addr+1
+        lda bm_col
+        cmp #32
+        bcc :+
+        inc bm_addr+1
+:       rts
 
 ; C=0 if bm_addr is inside the bitmap.
 bm_in_bitmap:
